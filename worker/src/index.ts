@@ -44,6 +44,7 @@ import { pubblicaCollageCalendarioSeAttivo } from "./lib/calendarioCollage";
 import { inviaPushSfidaLampoSeAttivo } from "./lib/sfidaLampoPush";
 import { pubblicaCompleanniSeAttivo } from "./lib/compleanniFeed";
 import { rilevaSorpassi } from "./lib/notifiche";
+import { inviaPromemoriaSfideMeseSeAttivo } from "./lib/promemoriaSfideMesePush";
 
 type Variables = { user: SessionUser };
 const app = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -140,6 +141,8 @@ export default {
     ctx.waitUntil(inviaPushSfidaLampoSeAttivo(env));
     // Calendario dell'Avvento: i collage di gruppo di ogni casella nel Feed (lib/calendarioCollage.ts).
     ctx.waitUntil(pubblicaCollageCalendarioSeAttivo(env));
+    // Promemoria "ti mancano delle sfide del mese" agli orari decisi dalla coach.
+    ctx.waitUntil(inviaPromemoriaSfideMeseSeAttivo(env));
     // Sorpassi in classifica per la campanella delle notifiche (lib/notifiche.ts).
     ctx.waitUntil(rilevaSorpassi(env.DB));
   },

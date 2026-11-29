@@ -37,6 +37,19 @@ export const PIANI = [
 export const LEGENDA_GIORNI =
   "Lun · Mer · Ven: allenamento funzionale — Mar: core & stretching";
 
+// PROMO (nov 2026): stessi giorni di TRIO, prezzo deciso dalla coach per ogni atleta (quindi
+// niente `prezzo` fisso qui). Lo assegna solo la coach: non è tra le scelte dell'atleta.
+export const PIANO_PROMO = {
+  key: "promo",
+  nome: "PROMO",
+  giorni: "Lun · Mer · Ven",
+  prezzo: null,
+  colore: "var(--accent)",
+};
+
+// Piani che può assegnare la coach (menu pagamenti, scheda atleta, % suddivisioni).
+export const PIANI_COACH = [...PIANI, PIANO_PROMO];
+
 export function pianoByKey(key) {
-  return PIANI.find((p) => p.key === key) ?? null;
+  return PIANI_COACH.find((p) => p.key === key) ?? null;
 }

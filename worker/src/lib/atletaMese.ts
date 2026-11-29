@@ -2,6 +2,7 @@ import type { Env } from "../types";
 import { mesePrecedente, mezzanotteRomaUtc } from "./oggi";
 import { sendWebPush } from "./webPush";
 import { ORARIO_ATLETA_MESE } from "./suspense";
+import { premioAtletaMese } from "./scontiAbbonamento";
 
 const MESI = [
   "gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno",
@@ -79,11 +80,14 @@ export async function assegnaAtletaDelMeseSeAttivo(env: Env): Promise<void> {
   );
 
   // Un post nel Feed per ciascun vincitore (a pari merito, ognuno ha il suo momento).
+  // Se quel mese c'è un premio a sorpresa (lib/scontiAbbonamento.ts), va nella seconda riga
+  // del testo: il Feed lo mostra in un riquadro "Premio a sorpresa", visibile a tutti.
+  const premio = premioAtletaMese(anno, mese);
   await env.DB.batch(
     vincitori.map((v) =>
       env.DB.prepare(
         `INSERT INTO post_feed (user_id, tipo, testo) VALUES (?, 'athlete_of_week', ?)`
-      ).bind(v.userId, `${v.punti} punti in ${MESI[mese - 1]}`)
+      ).bind(v.userId, `${v.punti} punti in ${MESI[mese - 1]}${premio ? `\n🎁 ${premio}` : ""}`)
     )
   );
 
@@ -102,7 +106,9 @@ export async function assegnaAtletaDelMeseSeAttivo(env: Env): Promise<void> {
           { endpoint: s.endpoint, p256dh: s.p256dh, auth: s.auth },
           env.VAPID_PUBLIC_KEY,
           env.VAPID_PRIVATE_KEY,
-          { title: "🏆 100FT", body: `Sei l'Atleta del Mese di ${MESI[mese - 1]}! Congratulazioni 🎉`, url: "/sfide" },
+          { title: "🏆 100FT", body: premio
+              ? `Sei l'Atleta del Mese di ${MESI[mese - 1]}! 🎁 Premio a sorpresa: ${premio} 🎉`
+              : `Sei l'Atleta del Mese di ${MESI[mese - 1]}! Congratulazioni 🎉`, url: "/sfide" },
           86400
         );
         if (res.status === 404 || res.status === 410) {

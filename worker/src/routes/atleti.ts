@@ -10,8 +10,8 @@ import { statoTrofei } from "../lib/trofei";
 import { statoBadgeMensili } from "../lib/badgeMensili";
 import { calcolaAnelli } from "../lib/settimana";
 import { adessoRoma } from "../lib/oggi";
-import { pianoDelMese, pianoProssimo } from "../lib/abbonamenti";
-import { prezzoPiano, nomePiano } from "../lib/abbonamentiPiani";
+import { pianoDelMese, pianoProssimo, prezzoPromo } from "../lib/abbonamenti";
+import { prezzoDelMese, nomePiano } from "../lib/abbonamentiPiani";
 
 // Età in anni interi da una data YYYY-MM-DD (null se manca / non valida).
 function calcolaEta(dataNascita: string | null): number | null {
@@ -209,9 +209,9 @@ atleti.get("/:id", requireCoach, async (c) => {
         .bind(id)
         .all<{ categoria: string | null; testoLibero: string | null; data: string }>(),
       db
-        .prepare(`SELECT stato, piano FROM pagamenti WHERE user_id = ? AND mese = ? AND anno = ?`)
+        .prepare(`SELECT stato, piano, prezzo FROM pagamenti WHERE user_id = ? AND mese = ? AND anno = ?`)
         .bind(id, mese, anno)
-        .first<{ stato: string; piano: string | null }>(),
+        .first<{ stato: string; piano: string | null; prezzo: number | null }>(),
       db
         .prepare(
           `SELECT mese, anno, risposte, creato_il AS creatoIl FROM feedback_mensile
@@ -235,6 +235,7 @@ atleti.get("/:id", requireCoach, async (c) => {
 
   const pianoAtt = pagamento?.piano ?? (await pianoDelMese(db, id, anno, mese));
   const pianoProx = await pianoProssimo(db, id);
+  const promo = await prezzoPromo(db, id);
 
   return c.json({
     userId: id,
@@ -270,7 +271,9 @@ atleti.get("/:id", requireCoach, async (c) => {
       abbonamento: {
         piano: pianoAtt,
         nomePiano: nomePiano(pianoAtt),
-        prezzo: prezzoPiano(pianoAtt),
+        prezzo: prezzoDelMese(pianoAtt, pagamento?.prezzo, promo),
+        // Prezzo PROMO attuale dell'atleta (null se non ne ha uno): la coach lo modifica qui.
+        prezzoPromo: promo,
         pianoProssimo: pianoProx,
         nomePianoProssimo: nomePiano(pianoProx),
       },

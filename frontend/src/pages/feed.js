@@ -35,7 +35,9 @@ function datiVittoria(p) {
   const dataPost = new Date(String(p.data).replace(" ", "T") + "Z");
   // Il post esce a inizio del mese dopo: un trofeo di dicembre pubblicato a gennaio è dell'anno prima.
   const anno = mese > dataPost.getMonth() + 1 ? dataPost.getFullYear() - 1 : dataPost.getFullYear();
-  return { mese, anno, punti: Number(m[1]), nomeMese: MESI_FEED[idx] };
+  // Seconda riga (facoltativa) = premio a sorpresa del vincitore, es. "🎁 20 € di sconto…".
+  const premio = (p.testo ?? "").split("\n").slice(1).join(" ").replace(/^🎁\s*/, "").trim() || null;
+  return { mese, anno, punti: Number(m[1]), nomeMese: MESI_FEED[idx], premio };
 }
 // Foto del post: una sola → immagine piena; più foto (sfide tipo "2 merende") → carosello
 // a scorrimento orizzontale con i pallini sotto (aggiornati in montaFeed allo scroll).
@@ -82,6 +84,13 @@ function vittoriaHtml(p, v) {
         style="width:150px; height:150px; object-fit:contain; display:block; margin:0 auto" />
       <p class="kicker" style="color:#F4B740; margin-top:8px">🏆 Atleta del Mese · ${v.nomeMese} ${v.anno}</p>
       <p style="font-family:var(--font-ui); font-weight:800; font-size:22px; margin-top:4px">${v.punti} punti</p>
+      ${v.premio
+        ? `<div style="margin:14px auto 0; max-width:300px; padding:12px 14px; border-radius:12px;
+                       border:1.5px dashed #F4B740; background:color-mix(in srgb, #F4B740 12%, transparent)">
+             <p class="kicker" style="color:#F4B740">🎁 Premio a sorpresa</p>
+             <p style="font-weight:700; font-size:15px; margin-top:4px; line-height:1.35">${esc(v.premio)}</p>
+           </div>`
+        : ""}
       ${p.userId
         ? `<a href="#/atleta?id=${p.userId}&trofeo=${chiave}" class="mono"
              style="display:inline-block; margin-top:12px; padding:9px 16px; border-radius:999px; text-decoration:none;

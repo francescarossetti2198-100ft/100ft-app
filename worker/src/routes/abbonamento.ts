@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import type { Env, SessionUser } from "../types";
 import { requireAuth } from "../middleware/auth";
 import { adessoRoma } from "../lib/oggi";
-import { pianoValido } from "../lib/abbonamentiPiani";
+import { pianoValido, PIANO_PROMO } from "../lib/abbonamentiPiani";
 import { pianoDelMese, pianoProssimo, meseProssimo } from "../lib/abbonamenti";
 
 type Variables = { user: SessionUser };
@@ -16,10 +16,16 @@ abbonamento.post("/", requireAuth, async (c) => {
     return c.json({ error: "Solo gli atleti scelgono l'abbonamento" }, 403);
   }
   const { piano } = await c.req.json<{ piano?: string }>();
-  if (!piano || !pianoValido(piano)) {
+  const userId = c.var.user.userId;
+  // PROMO lo assegna solo la coach: l'atleta può solo "tornarci" annullando un cambio già
+  // impostato per il mese prossimo, se in questo momento è in PROMO.
+  const oraIn = adessoRoma();
+  const tornaAPromo =
+    piano === PIANO_PROMO.key &&
+    (await pianoDelMese(c.env.DB, userId, oraIn.getUTCFullYear(), oraIn.getUTCMonth() + 1)) === PIANO_PROMO.key;
+  if (!piano || (!pianoValido(piano) && !tornaAPromo)) {
     return c.json({ error: "Piano non valido" }, 400);
   }
-  const userId = c.var.user.userId;
 
   const gia = await c.env.DB.prepare(`SELECT 1 FROM abbonamenti_scelte WHERE user_id = ? LIMIT 1`)
     .bind(userId)

@@ -50,3 +50,19 @@ export function meseProssimo(): { anno: number; mese: number } {
   const m = ora.getUTCMonth() + 1; // 1-12
   return m === 12 ? { anno: ora.getUTCFullYear() + 1, mese: 1 } : { anno: ora.getUTCFullYear(), mese: m + 1 };
 }
+
+// Prezzo PROMO attuale di ogni atleta che ne ha uno (userId -> €).
+export async function prezziPromo(db: D1Database): Promise<Map<number, number>> {
+  const { results } = await db
+    .prepare(`SELECT user_id AS userId, prezzo FROM abbonamenti_promo`)
+    .all<{ userId: number; prezzo: number }>();
+  return new Map(results.map((r) => [r.userId, r.prezzo]));
+}
+
+export async function prezzoPromo(db: D1Database, userId: number): Promise<number | null> {
+  const row = await db
+    .prepare(`SELECT prezzo FROM abbonamenti_promo WHERE user_id = ?`)
+    .bind(userId)
+    .first<{ prezzo: number }>();
+  return row?.prezzo ?? null;
+}

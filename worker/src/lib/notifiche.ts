@@ -412,7 +412,7 @@ export async function elencoNotifiche(db: D1Database, userId: number): Promise<N
         : p.tipo === "badge"
           ? `Hai conquistato il badge di ${p.testo ?? "questo mese"}`
           : p.tipo === "athlete_of_week"
-            ? `Sei l'Atleta del Mese! ${p.testo ?? ""}`
+            ? `Sei l'Atleta del Mese! ${(p.testo ?? "").replace(/\n🎁\s*/," · 🎁 Premio: ")}`
             : `Traguardo raggiunto: ${p.testo ?? ""}`;
     out.push({
       id: `traguardo-${p.id}`,

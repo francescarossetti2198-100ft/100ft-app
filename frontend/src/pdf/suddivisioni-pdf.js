@@ -112,7 +112,7 @@ export async function scaricaSuddivisioniPdf(dati, mesi = MESI_DEFAULT, piani = 
     if (r.pagato) {
       setColor(nero);
       doc.text(r.nome, cAtleta + 6, ty);
-      doc.text(r.nomePiano ?? r.piano, cAbb, ty);
+      doc.text(`${r.nomePiano ?? r.piano}${r.sconto ? ` (-${r.sconto.importo} €)` : ""}`, cAbb, ty);
       if (semplice) {
         if (r.prezzo != null) {
           doc.text(eur(r.prezzo), cPal - 6, ty, { align: "right" });

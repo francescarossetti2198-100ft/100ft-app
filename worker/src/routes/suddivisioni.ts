@@ -2,8 +2,9 @@ import { Hono } from "hono";
 import type { Env, SessionUser } from "../types";
 import { requireCoach } from "../middleware/auth";
 import { adessoRoma } from "../lib/oggi";
-import { PIANI, pianoValido, prezzoPiano, nomePiano } from "../lib/abbonamentiPiani";
-import { pianoDelMese } from "../lib/abbonamenti";
+import { CHIAVI_SUDDIVISIONE, pianoValidoCoach, prezzoDelMese, nomePiano } from "../lib/abbonamentiPiani";
+import { scontiDelMese, prezzoScontato } from "../lib/scontiAbbonamento";
+import { pianoDelMese, prezziPromo } from "../lib/abbonamenti";
 
 type Variables = { user: SessionUser };
 const suddivisioni = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -22,9 +23,9 @@ suddivisioni.get("/", requireCoach, async (c) => {
        WHERE u.role = 'atleta' AND u.status = 'attivo'
        ORDER BY nome`
     ).all<{ userId: number; nome: string }>(),
-    c.env.DB.prepare(`SELECT user_id AS userId, stato, piano FROM pagamenti WHERE anno = ? AND mese = ?`)
+    c.env.DB.prepare(`SELECT user_id AS userId, stato, piano, prezzo FROM pagamenti WHERE anno = ? AND mese = ?`)
       .bind(anno, mese)
-      .all<{ userId: number; stato: string; piano: string | null }>(),
+      .all<{ userId: number; stato: string; piano: string | null; prezzo: number | null }>(),
     c.env.DB.prepare(`SELECT piano, quota_coach_pct AS pct FROM abbonamenti_suddivisione`).all<{
       piano: string;
       pct: number;
@@ -33,6 +34,7 @@ suddivisioni.get("/", requireCoach, async (c) => {
 
   const pagMap = new Map(pagRows.map((r) => [r.userId, r]));
   const cfgMap = new Map(cfgRows.map((r) => [r.piano, r.pct]));
+  const [sconti, promo] = await Promise.all([scontiDelMese(c.env.DB, anno, mese), prezziPromo(c.env.DB)]);
 
   const righe = [];
   let coach = 0;
@@ -63,7 +65,11 @@ suddivisioni.get("/", requireCoach, async (c) => {
       continue;
     }
 
-    const prezzo = prezzoPiano(piano) ?? 0;
+    const prezzoPieno = prezzoDelMese(piano, pag?.prezzo, promo.get(a.userId)) ?? 0;
+    // Sconto (es. Atleta del mese): le quote si calcolano sul prezzo scontato, così coach e
+    // palestra lo dividono in proporzione alle loro %.
+    const sconto = sconti.get(a.userId);
+    const prezzo = prezzoScontato(prezzoPieno, sconto);
     const pct = cfgMap.get(piano);
     const quotaCoach = pct != null ? Math.round(prezzo * pct) / 100 : null;
     const quotaPalestra = quotaCoach != null ? prezzo - quotaCoach : null;
@@ -85,6 +91,8 @@ suddivisioni.get("/", requireCoach, async (c) => {
       piano,
       nomePiano: nomePiano(piano),
       prezzo,
+      prezzoPieno,
+      sconto: sconto ?? null,
       stato: pag?.stato ?? "non_pagato",
       pagato,
       quotaCoach,
@@ -96,7 +104,7 @@ suddivisioni.get("/", requireCoach, async (c) => {
     anno,
     mese,
     righe,
-    config: Object.fromEntries(PIANI.map((p) => [p.key, cfgMap.get(p.key) ?? null])),
+    config: Object.fromEntries(CHIAVI_SUDDIVISIONE.map((k) => [k, cfgMap.get(k) ?? null])),
     totali: { coach, palestra, daDefinire, senzaPiano },
   });
 });
@@ -106,7 +114,7 @@ suddivisioni.post("/config", requireCoach, async (c) => {
   const { piano, quotaCoachPct } = await c.req.json<{ piano?: string; quotaCoachPct?: number }>();
   if (
     !piano ||
-    !pianoValido(piano) ||
+    !pianoValidoCoach(piano) ||
     typeof quotaCoachPct !== "number" ||
     quotaCoachPct < 0 ||
     quotaCoachPct > 100

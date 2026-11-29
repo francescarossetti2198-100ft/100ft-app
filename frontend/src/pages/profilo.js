@@ -9,7 +9,8 @@ import { PERFORMANCE_ESERCIZI } from "../performance-esercizi.js";
 import { etichettaCategoria } from "../richieste-categorie.js";
 import { badgeMensiliHtml } from "../badge-mensili.js";
 import { initStatistiche } from "../statistiche.js";
-import { PIANI, pianoByKey, LEGENDA_GIORNI } from "../abbonamenti.js";
+import { PIANI, PIANI_COACH, PIANO_PROMO, pianoByKey, LEGENDA_GIORNI } from "../abbonamenti.js";
+import { promoPrezzoHtml, attachPromoPrezzo, mostraPromoPrezzo } from "../components/promo-prezzo.js";
 import { COLORI_FOTO, STILI_FOTO, INTENSITA_FOTO, DEFAULT_FOTO_PERSONALIZZAZIONE, anelloWrapperStyle } from "../foto-ring.js";
 import { montaCampoVivo } from "../identita-campo.js";
 
@@ -239,15 +240,16 @@ function abbonamentoCoachHtml(userId, abb) {
     <div style="margin-top:10px; padding-top:10px; border-top:1px solid var(--border)">
       <p class="mono" style="font-size:12px">
         <span style="color:var(--mute)">ABBONAMENTO</span>
-        <span style="color:${colore}; font-weight:700; letter-spacing:1px"> ${abb?.nomePiano ?? "—"}</span>
-        ${abb?.prezzo != null ? `<span> · ${abb.prezzo} €</span>` : ""}
+        <span class="abb-nome-coach" style="color:${colore}; font-weight:700; letter-spacing:1px"> ${abb?.nomePiano ?? "—"}</span>
+        <span class="abb-prezzo-coach">${abb?.prezzo != null ? ` · ${abb.prezzo} €` : ""}</span>
         ${abb?.nomePianoProssimo ? `<span style="color:var(--mute)"> → ${abb.nomePianoProssimo} dal mese prossimo</span>` : ""}
       </p>
       <label class="mono" style="display:block; color:var(--mute); font-size:11px; margin-top:6px">Piano fatturato questo mese</label>
       <select class="abb-piano-coach" data-user-id="${userId}"
         style="margin-top:4px; width:100%; background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:8px 10px; color:var(--text); font-family:inherit; font-size:14px">
-        ${PIANI.map((x) => `<option value="${x.key}"${x.key === abb?.piano ? " selected" : ""}>${x.nome} · ${x.prezzo} €</option>`).join("")}
+        ${PIANI_COACH.map((x) => `<option value="${x.key}"${x.key === abb?.piano ? " selected" : ""}>${x.nome} · ${x.prezzo != null ? `${x.prezzo} €` : "prezzo a scelta"}</option>`).join("")}
       </select>
+      ${promoPrezzoHtml(userId, abb?.prezzoPromo, abb?.piano === PIANO_PROMO.key)}
     </div>`;
 }
 
@@ -645,8 +647,26 @@ function initSchedaAzioni(scheda) {
     });
   });
 
+  // PROMO: il prezzo si salva dal campo "€" sotto il menu; dopo il salvataggio si aggiorna
+  // la riga ABBONAMENTO in alto.
+  attachPromoPrezzo(scheda, () => ({}), (_userId, prezzo) => {
+    const nome = scheda.querySelector(".abb-nome-coach");
+    const pr = scheda.querySelector(".abb-prezzo-coach");
+    if (nome) {
+      nome.textContent = ` ${PIANO_PROMO.nome}`;
+      nome.style.color = PIANO_PROMO.colore;
+    }
+    if (pr) pr.textContent = ` · ${prezzo} €`;
+  });
+
   scheda.querySelectorAll(".abb-piano-coach").forEach((sel) => {
     sel.addEventListener("change", async () => {
+      const promoBox = scheda.querySelector(`.promo-prezzo[data-user-id="${sel.dataset.userId}"]`);
+      mostraPromoPrezzo(promoBox, sel.value === PIANO_PROMO.key);
+      if (sel.value === PIANO_PROMO.key) {
+        promoBox?.querySelector("input")?.focus();
+        return;
+      }
       sel.disabled = true;
       try {
         await api.post("/pagamenti", { userId: Number(sel.dataset.userId), piano: sel.value });
@@ -897,7 +917,7 @@ function abbonamentoCardHtml(p) {
       <p class="mono" style="color:var(--mute); font-size:12px; margin-top:6px">${LEGENDA_GIORNI}</p>
       <p class="mono" style="color:var(--mute); font-size:12px; margin-top:6px">${info}</p>
       <div style="display:flex; flex-direction:column; gap:8px; margin-top:10px">
-        ${PIANI.map(pillHtml).join("")}
+        ${(attuale === PIANO_PROMO.key || prossimo === PIANO_PROMO.key ? [...PIANI, PIANO_PROMO] : PIANI).map(pillHtml).join("")}
       </div>
       ${
         collassa

@@ -1,7 +1,8 @@
 import { renderPaginaCoach } from "../../components/coach-shell.js";
 import { initSuddivisioni, MESI, SEL_STYLE, oraCorrente, esc } from "../coach.js";
 import { api, ApiError } from "../../api.js";
-import { PIANI } from "../../abbonamenti.js";
+import { PIANI_COACH, PIANO_PROMO } from "../../abbonamenti.js";
+import { promoPrezzoHtml, attachPromoPrezzo, mostraPromoPrezzo } from "../../components/promo-prezzo.js";
 
 // Spunta veloce di chi ha pagato l'abbonamento del mese — tutti su una schermata, come
 // l'appello. Nessun bisogno di entrare nel profilo di ognuno. Le frecce ‹ › portano ai mesi
@@ -55,9 +56,10 @@ function initPagamenti(el) {
         const col = pagato ? "var(--livello-1)" : "var(--livello-5)";
         const opzioni =
           `<option value="">— abbonamento —</option>` +
-          PIANI.map(
+          PIANI_COACH.map(
             (pl) => `<option value="${pl.key}" ${a.piano === pl.key ? "selected" : ""}>${pl.nome}</option>`
           ).join("");
+        const promo = a.piano === PIANO_PROMO.key;
         return `
           <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 0; border-top:1px solid var(--border)">
             <span style="min-width:0">
@@ -66,6 +68,12 @@ function initPagamenti(el) {
                 style="display:block; margin-top:4px; ${SEL_STYLE}; font-size:11px; padding:4px 6px; ${a.piano ? "" : "color:var(--livello-5)"}">
                 ${opzioni}
               </select>
+              ${promoPrezzoHtml(a.userId, promo ? a.prezzoPieno : null, promo)}
+              ${
+                a.sconto
+                  ? `<span class="mono" style="display:block; margin-top:4px; font-size:11px; color:var(--livello-1)">🏆 ${esc(a.sconto.motivo)} · paga ${a.prezzo} € (−${a.sconto.importo} €)</span>`
+                  : ""
+              }
             </span>
             <button type="button" class="pag-toggle" data-user-id="${a.userId}" data-stato="${a.pagamentoMese}"
               style="flex-shrink:0; padding:8px 12px; border-radius:999px; cursor:pointer; white-space:nowrap;
@@ -77,10 +85,19 @@ function initPagamenti(el) {
       })
       .join("");
 
+    attachPromoPrezzo(box, () => ({ anno: sel.anno, mese: sel.mese }), carica);
+
     box.querySelectorAll(".pag-piano").forEach((selEl) => {
       selEl.addEventListener("change", async () => {
         const piano = selEl.value;
+        const promoBox = box.querySelector(`.promo-prezzo[data-user-id="${selEl.dataset.userId}"]`);
+        mostraPromoPrezzo(promoBox, piano === PIANO_PROMO.key);
         if (!piano) return; // "— abbonamento —": nessuna azione
+        // PROMO: si salva solo col prezzo, dal tasto "Salva" accanto.
+        if (piano === PIANO_PROMO.key) {
+          promoBox?.querySelector("input")?.focus();
+          return;
+        }
         selEl.disabled = true;
         try {
           await api.post("/pagamenti", { userId: Number(selEl.dataset.userId), piano, anno: sel.anno, mese: sel.mese });

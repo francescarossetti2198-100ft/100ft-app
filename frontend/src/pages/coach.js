@@ -2,7 +2,7 @@
 // passato; le pagine in pages/coach/*.js le compongono (una per rotta) dentro lo shell.
 import { api, ApiError, mediaUrl } from "../api.js";
 import { etichettaCategoria } from "../richieste-categorie.js";
-import { PIANI } from "../abbonamenti.js";
+import { PIANI_COACH } from "../abbonamenti.js";
 import { TEST_FORZA, valoreLeggibile } from "../test-forza.js";
 
 export const MESI = [
@@ -1396,7 +1396,7 @@ export function initSuddivisioni(el) {
             return `
               <div style="display:grid; grid-template-columns:1fr auto auto; gap:8px; align-items:baseline; padding:7px 0; border-top:1px solid var(--border); opacity:${r.pagato ? 1 : 0.5}">
                 <span style="font-size:13px; min-width:0">${esc(r.nome)}
-                  <span class="mono" style="color:var(--mute); font-size:11px"> · ${r.nomePiano ?? r.piano}${r.pagato ? "" : " · da pagare"}</span>
+                  <span class="mono" style="color:var(--mute); font-size:11px"> · ${r.nomePiano ?? r.piano}${r.sconto ? ` · 🏆 −${r.sconto.importo} €` : ""}${r.pagato ? "" : " · da pagare"}</span>
                 </span>
                 ${celleQuote}
               </div>`;
@@ -1418,11 +1418,11 @@ export function initSuddivisioni(el) {
     const config = `
       <div style="margin-top:14px; padding-top:10px; border-top:1px solid var(--border)">
         <p class="mono" style="color:var(--mute); font-size:11px; letter-spacing:1px">PROMEMORIA · % CHE SPETTA A TE PER ABBONAMENTO</p>
-        ${PIANI.map((pl) => {
+        ${PIANI_COACH.map((pl) => {
           const val = d.config[pl.key];
           return `
             <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:8px">
-              <span class="mono" style="font-size:12px; color:${pl.colore}">${pl.nome} <span style="color:var(--mute)">· ${pl.prezzo} €</span></span>
+              <span class="mono" style="font-size:12px; color:${pl.colore}">${pl.nome} <span style="color:var(--mute)">· ${pl.prezzo != null ? `${pl.prezzo} €` : "prezzo a scelta"}</span></span>
               <span style="display:flex; align-items:center; gap:4px">
                 <input type="number" class="sudd-pct" data-piano="${pl.key}" min="0" max="100" value="${val ?? ""}" placeholder="—"
                   style="width:64px; text-align:right; background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:6px 8px; color:var(--text); font-family:inherit" />
@@ -1441,7 +1441,7 @@ export function initSuddivisioni(el) {
         pdfBtn.textContent = "Preparo il PDF…";
         try {
           const { scaricaSuddivisioniPdf } = await import("../pdf/suddivisioni-pdf.js");
-          await scaricaSuddivisioniPdf(d, MESI, PIANI);
+          await scaricaSuddivisioniPdf(d, MESI, PIANI_COACH);
         } catch {
           alert("Non sono riuscito a generare il PDF.");
         } finally {
