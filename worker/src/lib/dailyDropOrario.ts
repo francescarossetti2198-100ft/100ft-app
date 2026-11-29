@@ -106,27 +106,38 @@ function giornoSaltato(data: string, giornoSettimana: number): number {
   return GIORNI_ALLENAMENTO[Math.floor(random() * GIORNI_ALLENAMENTO.length)];
 }
 
-// Settimana con un Daily Drop speciale (Natale, Capodanno): anche lì al massimo 2 Daily Drop
-// in tutto (Francesca: "massimo 2"), quindi lo speciale prende il posto di uno normale. Dei
-// giorni normali rimasti (non saltati e diversi dal giorno speciale) resta solo il primo.
-// `false` = questo giorno normale salta per far posto allo speciale.
-function normaleConSpeciale(data: string, giornoSettimana: number): boolean {
+// Settimane con meno Daily Drop normali (Francesca, 29/11): a dicembre 2026 uno solo a
+// settimana, su lunedì, mercoledì o venerdì. Chiave = data del lunedì della settimana.
+const SETTIMANE_UN_SOLO_NORMALE = { dal: "2026-11-30", al: "2026-12-28" };
+
+// Quanti Daily Drop normali restano nella settimana e quale giorno li prende.
+// - Di norma 2 (i due giorni di allenamento non saltati).
+// - A dicembre 2026 solo 1, scelto a caso (deterministico) tra quei due.
+// - Settimana con un Daily Drop speciale (Natale, Capodanno): al massimo 2 in tutto
+//   (Francesca: "massimo 2"), quindi lo speciale prende il posto di uno normale.
+// `false` = questo giorno normale salta.
+function normaleAmmesso(data: string, giornoSettimana: number): boolean {
   const lunedi = new Date(`${data}T00:00:00Z`);
   lunedi.setUTCDate(lunedi.getUTCDate() - (giornoSettimana - 1));
+  const lunediStr = lunedi.toISOString().slice(0, 10);
   const giornoDi = (g: number) => {
     const d = new Date(lunedi);
     d.setUTCDate(d.getUTCDate() + g - 1);
     return d.toISOString().slice(0, 10);
   };
   const settimana = [1, 2, 3, 4, 5, 6, 7].map(giornoDi);
-  const speciali = settimana.filter((d) => DAILY_DROP_SPECIALI[d]);
-  if (!speciali.length) return true;
+  const speciali = settimana.filter((d) => DAILY_DROP_SPECIALI[d]).length;
+  const unoSolo = lunediStr >= SETTIMANE_UN_SOLO_NORMALE.dal && lunediStr <= SETTIMANE_UN_SOLO_NORMALE.al;
+  const posti = Math.min(unoSolo ? 1 : 2, Math.max(0, 2 - speciali));
+  if (posti >= 2) return true;
   const saltato = giornoSaltato(data, giornoSettimana);
   const normali = GIORNI_ALLENAMENTO.filter((g) => g !== saltato)
     .map(giornoDi)
     .filter((d) => !DAILY_DROP_SPECIALI[d]);
-  const posti = Math.max(0, 2 - speciali.length);
-  return normali.slice(0, posti).includes(data);
+  if (posti === 0 || !normali.length) return false;
+  if (!unoSolo) return normali.slice(0, posti).includes(data); // settimane speciali già decise: il primo
+  const r = creaGeneratore(seedDaData(`uno-${lunediStr}`));
+  return normali[Math.floor(r() * normali.length)] === data;
 }
 
 // Minuti dalla mezzanotte in cui "scatta" il Daily Drop per questa data, o null se oggi
@@ -142,7 +153,7 @@ export function orarioDailyDrop(data: string, giornoSettimana: number): number |
   if (!fascia) return null;
 
   if (giornoSettimana === giornoSaltato(data, giornoSettimana)) return null;
-  if (!normaleConSpeciale(data, giornoSettimana)) return null;
+  if (!normaleAmmesso(data, giornoSettimana)) return null;
 
   const random = creaGeneratore(seedDaData(data));
   random(); // il primo valore serviva alla vecchia probabilità: scartarlo lascia invariati gli orari
