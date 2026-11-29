@@ -21,16 +21,17 @@ self.addEventListener("push", (event) => {
     data = { title: "100FT", body: event.data ? event.data.text() : "" };
   }
 
-  // Daily Drop arrivato in ritardo, a finestra già chiusa: niente invito a rispondere (non si
-  // potrebbe più), lo si mostra direttamente come chiuso.
+  // Daily Drop arrivato in ritardo, a finestra già chiusa: resta l'invito (così si vede che è
+  // partito), ma il testo dice a che ora è scaduto invece di chiedere di rispondere.
   if (data.tipo === "daily-drop" && data.scadeAlle && Date.now() > data.scadeAlle) {
-    data = { ...data, tipo: "daily-drop-chiuso", title: "100FT — Daily Drop chiuso", body: "Il Daily Drop di oggi è finito ⏱ Al prossimo!" };
+    const ora = new Date(data.scadeAlle).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
+    data = { ...data, body: `Arrivato in ritardo: questo Daily Drop è scaduto alle ${ora} ⏱` };
   }
 
   event.waitUntil(
     (async () => {
-      // Il push di chiusura prende il posto della notifica del Daily Drop rimasta sul telefono.
-      // Va comunque mostrata una notifica: su iPhone un push senza notifica visibile, ripetuto,
+      // Stesso tag = stessa notifica aggiornata (la chiusura del Daily Drop ha un tag suo e
+      // quindi non toglie l'invito). Va comunque mostrata una notifica: su iPhone un push senza notifica visibile, ripetuto,
       // fa revocare l'iscrizione da Safari.
       if (data.tag) {
         const vecchie = await self.registration.getNotifications({ tag: data.tag });

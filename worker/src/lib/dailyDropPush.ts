@@ -5,10 +5,10 @@ import { sendWebPush } from "./webPush";
 
 type Iscrizione = { id: number; endpoint: string; p256dh: string; auth: string };
 
-// Payload del push del Daily Drop (usato anche dalla simulazione della coach). `tag` fa sì che
-// il push di chiusura sostituisca questa notifica invece di aggiungersi; `scadeAlle` (epoch ms)
+// Payload del push del Daily Drop (usato anche dalla simulazione della coach). Il push di
+// chiusura ha un tag suo, quindi non sostituisce questa notifica; `scadeAlle` (epoch ms)
 // serve al service worker se il push arriva in ritardo, a finestra già chiusa: in quel caso
-// mostra direttamente "Daily Drop chiuso" invece dell'invito a rispondere.
+// l'invito resta, ma il testo dice a che ora è scaduto.
 export function payloadDailyDrop(scadeAlle: number, data?: string) {
   const speciale = data ? DAILY_DROP_SPECIALI[data] : undefined;
   return {
@@ -25,7 +25,9 @@ const PAYLOAD_CHIUSURA = {
   title: "100FT — Daily Drop chiuso",
   body: "Il Daily Drop di oggi è finito ⏱ Al prossimo!",
   url: "/",
-  tag: "daily-drop",
+  // Tag diverso dall'invito: la chiusura si aggiunge e non lo sostituisce, così sul telefono
+  // resta l'invito con l'orario vero in cui è partito (Francesca, nov 2026).
+  tag: "daily-drop-chiuso",
   tipo: "daily-drop-chiuso",
 };
 
@@ -54,7 +56,7 @@ async function inviaA(env: Env, iscrizioni: Iscrizione[], payload: Parameters<ty
 // Chiamata dal Cron Trigger (ogni minuto, vedi wrangler.toml [triggers]) — manda il push del
 // Daily Drop appena scatta l'orario del giorno, una sola volta (daily_drop_notifiche evita
 // di rispedirlo ad ogni tick successivo dello stesso giorno). A finestra chiusa manda, a chi
-// non ha risposto, il push "Daily Drop chiuso" che prende il posto della notifica rimasta.
+// non ha risposto, il push "Daily Drop chiuso", che si aggiunge all'invito senza toglierlo.
 export async function inviaDailyDropSeAttivo(env: Env): Promise<void> {
   const { data, giornoSettimana } = oggi();
   const orarioScatto = orarioDailyDrop(data, giornoSettimana);
