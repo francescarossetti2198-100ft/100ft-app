@@ -52,6 +52,14 @@ export const DAILY_DROP_SPECIALI: Record<
   },
 };
 
+// Daily Drop normali a un orario deciso dalla coach (minuti dalla mezzanotte di Roma), al
+// posto di quello estratto: stesso invito e stessa finestra di sempre. Valgono anche nei
+// giorni in cui il Daily Drop non sarebbe toccato.
+// - 30/11/2026 alle 13:30 (Francesca: "oggi fallo alle 13:30 spaccate").
+const DAILY_DROP_FORZATI: Record<string, number> = {
+  "2026-11-30": 13 * 60 + 30,
+};
+
 // Minuti per rispondere al Daily Drop di quella data (più lunghi per quelli speciali).
 export function finestraDailyDrop(data: string): number {
   return DAILY_DROP_SPECIALI[data]?.finestra ?? FINESTRA_RISPOSTA_MIN;
@@ -144,6 +152,8 @@ function normaleAmmesso(data: string, giornoSettimana: number): boolean {
 // non è previsto (non è un giorno di allenamento, oppure è un giorno di allenamento ma
 // questa volta "non tocca" — occasionale, non ogni sessione).
 export function orarioDailyDrop(data: string, giornoSettimana: number): number | null {
+  const forzato = DAILY_DROP_FORZATI[data];
+  if (forzato != null) return forzato;
   const speciale = DAILY_DROP_SPECIALI[data];
   if (speciale) {
     const r = creaGeneratore(seedDaData(`speciale-${data}`));
