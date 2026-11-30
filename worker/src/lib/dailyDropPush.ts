@@ -14,7 +14,8 @@ export function payloadDailyDrop(scadeAlle: number, data?: string) {
   return {
     title: "📸 100FT — Daily Drop!",
     body: speciale?.notifica ?? `È il momento: bevi un sorso e condividi SUBITO la foto. Hai ${FINESTRA_RISPOSTA_MIN} minuti per rispondere ⏱️`,
-    url: "/",
+    // Si risponde dalla card in cima alla pagina Sfide.
+    url: "/sfide",
     tag: "daily-drop",
     tipo: "daily-drop",
     scadeAlle,

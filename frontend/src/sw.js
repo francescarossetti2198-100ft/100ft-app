@@ -75,11 +75,21 @@ self.addEventListener("pushsubscriptionchange", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const url = event.notification.data?.url || "/";
+  // L'app usa le rotte con l'hash ("/#/sfide"): i push mandano "/sfide", qui si converte.
+  // Prima, con l'app già aperta, si faceva solo focus() e si restava sulla pagina di prima
+  // (anche il Daily Drop finiva in Home invece che in Sfide).
+  const grezzo = event.notification.data?.url || "/";
+  const rotta = grezzo.includes("#") ? grezzo.slice(grezzo.indexOf("#") + 1) : grezzo;
+  const url = rotta === "/" ? "/" : `/#${rotta}`;
   event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (clientList) => {
       for (const client of clientList) {
-        if ("focus" in client) return client.focus();
+        if ("focus" in client) {
+          await client.focus();
+          // La pagina cambia rotta da sola (main.js, messaggio "apri-rotta").
+          if (rotta !== "/") client.postMessage({ tipo: "apri-rotta", rotta });
+          return;
+        }
       }
       return self.clients.openWindow(url);
     })

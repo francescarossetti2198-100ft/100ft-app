@@ -74,6 +74,14 @@ if ("serviceWorker" in navigator) {
   // Quando il SW nuovo prende il controllo (skipWaiting + clients.claim in src/sw.js),
   // ricarica una volta sola per mostrare subito la versione aggiornata. Il controllo su
   // `eraGiaControllato` esclude la primissima visita, dove il claim non è un aggiornamento.
+  // Tocco su una notifica con l'app già aperta: il SW manda la rotta da aprire (es. il
+  // Daily Drop apre Sfide), vedi notificationclick in src/sw.js.
+  navigator.serviceWorker.addEventListener("message", (e) => {
+    if (e.data?.tipo === "apri-rotta" && typeof e.data.rotta === "string" && e.data.rotta.startsWith("/")) {
+      navigate(e.data.rotta);
+    }
+  });
+
   if (eraGiaControllato) {
     let inRicarica = false;
     navigator.serviceWorker.addEventListener("controllerchange", () => {
