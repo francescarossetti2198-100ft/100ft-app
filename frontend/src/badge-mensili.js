@@ -22,7 +22,7 @@ const FOCUS_MESE = {
   9: "Movement Quality & Mobility",
   10: "Stability & Control",
   11: "Strength",
-  12: "Strength & Control",
+  12: "Strength × Mobility",
   1: "Power",
   2: "Work Capacity",
   3: "Functional Movement",
