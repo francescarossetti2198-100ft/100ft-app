@@ -24,14 +24,15 @@ feed.get("/", requireAuth, async (c) => {
   // uscite appena caricate). Il Feed normale invece non le mostra. Francesca, nov 2026.
   const sezioneAvvento = c.req.query("sezione") === "avvento";
 
-  const condizioni: string[] = [
-    sezioneAvvento
-      ? "json_extract(p.calendario, '$.tipo') = 'foto'"
-      : "(p.calendario IS NULL OR json_extract(p.calendario, '$.tipo') != 'foto')",
-  ];
+  // Sul profilo di un atleta (?userId) invece ci sono tutti i suoi post, foto dell'Avvento
+  // comprese: la griglia "tipo Instagram" mostra tutte le foto pubblicate. Francesca, dic 2026.
+  const perProfilo = !!userIdFiltro && /^\d+$/.test(userIdFiltro);
+  const condizioni: string[] = [];
+  if (sezioneAvvento) condizioni.push("json_extract(p.calendario, '$.tipo') = 'foto'");
+  else if (!perProfilo) condizioni.push("(p.calendario IS NULL OR json_extract(p.calendario, '$.tipo') != 'foto')");
   const parametri: unknown[] = [];
 
-  if (userIdFiltro && /^\d+$/.test(userIdFiltro)) {
+  if (perProfilo) {
     condizioni.push("p.user_id = ?");
     parametri.push(Number(userIdFiltro));
   }
@@ -45,7 +46,8 @@ feed.get("/", requireAuth, async (c) => {
 
   const whereSql = condizioni.length ? `WHERE ${condizioni.join(" AND ")}` : "";
 
-  let limite = 50;
+  // Il profilo carica tutto lo storico dell'atleta, così la griglia delle foto è completa.
+  let limite = perProfilo ? 400 : 50;
   if (finoA) {
     const r = await c.env.DB.prepare(
       `SELECT COUNT(*) AS n FROM post_feed WHERE data >= (SELECT data FROM post_feed WHERE id = ?)`

@@ -1,7 +1,7 @@
 // Scheda pubblica di un atleta — quello che un compagno vede toccando la sua foto (nel
 // Feed, in classifica, dalla ricerca): foto, nickname, nome/cognome, livello, i suoi badge,
 // i suoi progressi (presenze, settimane complete, classifica — niente statistiche) e tutti
-// i post che ha pubblicato nel Feed. Sola lettura, niente dati privati.
+// i post che ha pubblicato nel Feed, a griglia di foto come un profilo Instagram. Sola lettura, niente dati privati.
 // Raggiunta con /atleta?id=<userId> (vedi frontend/src/router.js `currentQuery`).
 import { renderTabbar } from "../components/tabbar.js";
 import { renderPaginaCoach } from "../components/coach-shell.js";
@@ -10,7 +10,7 @@ import { currentQuery, navigate } from "../router.js";
 import { getUser } from "../auth.js";
 import { fotoProfiloHtml, formatDataNascita, trofeiVintiDa } from "./profilo.js";
 import { badgeMensiliHtml, apriDettaglioBadge, trofeoUrl } from "../badge-mensili.js";
-import { montaFeed } from "./feed.js";
+import { montaPostAtleta } from "../griglia-foto.js";
 
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
@@ -60,25 +60,41 @@ async function caricaAtleta(el) {
     const iniziale = (p.nickname || p.nome || "Atleta")[0]?.toUpperCase() ?? "?";
     const etichetta = p.nickname || nomeCompleto || "Atleta";
     const livelloLinea = p.livello
-      ? `<p class="mono" style="color:${p.livello.attuale.colore}; font-size:13px; margin-top:6px; text-align:center">Livello ${p.livello.attuale.numero} — ${p.livello.attuale.nome}</p>`
-      : `<p class="mono" style="color:var(--mute); font-size:12px; margin-top:8px; text-align:center">Nessun livello ancora.</p>`;
+      ? `<p class="mono" style="color:${p.livello.attuale.colore}; font-size:13px; margin-top:4px">Livello ${p.livello.attuale.numero} — ${p.livello.attuale.nome}</p>`
+      : `<p class="mono" style="color:var(--mute); font-size:12px; margin-top:4px">Nessun livello ancora.</p>`;
     const iscrizione = formatDataNascita(p.dataIscrizione);
     const iscrizioneLinea = iscrizione
-      ? `<p class="mono" style="color:var(--mute); font-size:12px; margin-top:4px; text-align:center">Iscritto dal ${iscrizione}</p>`
+      ? `<p class="mono" style="color:var(--mute); font-size:12px; margin-top:2px">Iscritto dal ${iscrizione}</p>`
       : "";
 
     const classifica =
       p.classifica && p.classifica.totaleAtleti
-        ? `${p.classifica.posizione}° / ${p.classifica.totaleAtleti}`
+        ? `${p.classifica.posizione}°`
         : "—";
+    // Un numero della riga in testa al profilo (come "post · follower · seguiti" di Instagram).
+    const numero = (valore, etichettaNum, attr = "") => `
+      <div style="text-align:center; flex:0 0 auto">
+        <p style="font-weight:700; font-size:17px; line-height:1.2" ${attr}>${valore}</p>
+        <p class="mono" style="color:var(--mute); font-size:10px; line-height:1.2; margin-top:2px; white-space:nowrap">${etichettaNum}</p>
+      </div>`;
 
+    // Profilo "tipo Instagram" (Francesca, dic 2026): foto a sinistra e i numeri accanto,
+    // sotto nome e livello, poi i badge e la griglia di tutte le foto pubblicate.
     content.innerHTML = `
-      <div class="card" style="padding:28px 16px">
-        ${fotoProfiloHtml(p.fotoUrl, iniziale, false, p.fotoPersonalizzazione, 96)}
-        <p style="font-weight:700; font-size:20px; margin-top:14px; text-align:center">${esc(etichetta)}</p>
+      <div style="padding:4px 4px 0">
+        <div style="display:flex; align-items:center; gap:14px">
+          <div style="flex:0 0 auto; line-height:0">${fotoProfiloHtml(p.fotoUrl, iniziale, false, p.fotoPersonalizzazione, 80)}</div>
+          <div style="flex:1; min-width:0; display:flex; justify-content:space-between; gap:4px">
+            ${numero("…", "foto", "data-atleta-nfoto")}
+            ${numero(p.presenzeTotali ?? 0, "presenze")}
+            ${numero(p.settimaneComplete ?? 0, "settimane")}
+            ${numero(classifica, "classifica")}
+          </div>
+        </div>
+        <p style="font-weight:700; font-size:16px; margin-top:12px">${esc(etichetta)}</p>
         ${
           p.nickname && nomeCompleto
-            ? `<p class="mono" style="color:var(--mute); font-size:13px; margin-top:2px; text-align:center">${esc(nomeCompleto)}</p>`
+            ? `<p style="font-size:14px; margin-top:1px">${esc(nomeCompleto)}</p>`
             : ""
         }
         ${livelloLinea}
@@ -86,34 +102,18 @@ async function caricaAtleta(el) {
         <div id="atleta-badge-mese"></div>
       </div>
 
-      <div class="card" style="margin-top:12px">
+      <div class="card" style="margin-top:16px">
         <p class="sezione-label">I badge di ${esc(etichetta)}</p>
         <div style="margin-top:12px">${badgeMensiliHtml(p.badgeMensili, trofeiVinti)}</div>
       </div>
 
-      <div class="card" style="margin-top:12px">
-        <p class="sezione-label">I progressi di ${esc(etichetta)}</p>
-        <div style="display:flex; justify-content:space-around; text-align:center; margin-top:14px">
-          <div>
-            <p style="font-weight:600; font-size:18px">${p.presenzeTotali ?? 0}</p>
-            <p class="mono" style="color:var(--mute); font-size:12px">Presenze tot.</p>
-          </div>
-          <div>
-            <p style="font-weight:600; font-size:18px">${p.settimaneComplete ?? 0}</p>
-            <p class="mono" style="color:var(--mute); font-size:12px">Settimane complete</p>
-          </div>
-          <div>
-            <p style="font-weight:600; font-size:18px">${classifica}</p>
-            <p class="mono" style="color:var(--mute); font-size:12px">Classifica</p>
-          </div>
-        </div>
-      </div>
-
-      <p class="sezione-label" style="margin:20px 0 0 4px">Nel Feed</p>
-      <div id="atleta-feed" style="margin-top:10px"><p class="mono" style="color:var(--mute)">Carico...</p></div>
+      <div id="atleta-post" style="margin-top:16px"></div>
     `;
 
-    montaFeed(content.querySelector("#atleta-feed"), { userId });
+    const nFoto = content.querySelector("[data-atleta-nfoto]");
+    montaPostAtleta(content.querySelector("#atleta-post"), userId, {
+      onConta: (n) => (nFoto.textContent = n),
+    });
 
     // "Atleta del mese": pillola in evidenza solo se questo atleta detiene il titolo del
     // mese più recente. Il trofeo dei mesi passati resta comunque tra "I badge di" sopra.
@@ -123,7 +123,7 @@ async function caricaAtleta(el) {
       const punti = a.vincitori.find((v) => v.userId === userId).punti;
       content.querySelector("#atleta-badge-mese").innerHTML = `
         <button type="button" class="badge-tile" data-badge-tipo="trofeo" data-mese="${a.mese}" data-anno="${a.anno}" data-punti="${punti}"
-          style="display:flex; flex-direction:column; align-items:center; margin:8px auto 0; background:none; border:none; padding:0; color:inherit; cursor:pointer">
+          style="display:flex; flex-direction:column; align-items:center; margin:10px 0 0; background:none; border:none; padding:0; color:inherit; cursor:pointer">
           <img src="${trofeoUrl(a.mese)}" alt="Trofeo Atleta del Mese"
             style="width:64px; height:64px; object-fit:contain" />
           <p class="mono" style="color:#F4B740; font-size:12px; margin-top:2px; font-weight:600">Atleta del Mese</p>
