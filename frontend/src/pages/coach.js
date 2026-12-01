@@ -641,7 +641,7 @@ export function formatGiornoBreve(iso) {
 }
 
 // Appello digitale: il coach conferma chi era davvero presente all'allenamento; solo così
-// scattano i 10 punti presenza. Modificabile anche per le date passate.
+// scattano i punti presenza (10; 5 a dicembre 2026). Modificabile anche per le date passate.
 export function initAppello(el) {
   const sel = el.querySelector("#appello-data");
   const lista = el.querySelector("#appello-lista");

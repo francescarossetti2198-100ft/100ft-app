@@ -8,6 +8,14 @@ import { oggi, sessioneOggi, adessoRoma, INIZIO_STAGIONE } from "../lib/oggi";
 import { assegnaMilestone } from "../lib/milestones";
 import { snapshotProgressione, segnalaAvanzamento } from "../lib/progressione";
 
+// Punti per una presenza confermata, in base al giorno dell'allenamento. Di norma 10; a
+// dicembre 2026 solo 5 (Francesca, 30/11: a dicembre deve vincere chi gioca di più
+// sull'app, non chi si allena di più).
+const PUNTI_PRESENZA_MESE: Record<string, number> = { "2026-12": 5 };
+function puntiPresenzaDel(data: string): number {
+  return PUNTI_PRESENZA_MESE[data.slice(0, 7)] ?? 10;
+}
+
 type Variables = { user: SessionUser };
 const presenze = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -367,17 +375,19 @@ presenze.post("/appello", requireCoach, async (c) => {
       .bind(a.userId, sessioneId, data, sara ? 1 : 0)
       .run();
 
+    const puntiPresenza = puntiPresenzaDel(data);
     if (sara) {
-      await awardXp(c.env.DB, a.userId, "sessione_completata", 10);
+      await awardXp(c.env.DB, a.userId, "sessione_completata", puntiPresenza);
     } else {
+      // Toglie una presenza dello stesso valore (es. una di dicembre da 5, non una da 10).
       await c.env.DB.prepare(
         `DELETE FROM xp_log WHERE id = (
            SELECT id FROM xp_log
            WHERE user_id = ? AND azione = 'sessione_completata'
-           ORDER BY id DESC LIMIT 1
+           ORDER BY (xp_assegnati = ?) DESC, id DESC LIMIT 1
          )`
       )
-        .bind(a.userId)
+        .bind(a.userId, puntiPresenza)
         .run();
     }
     await verificaBonusSettimana(c.env.DB, a.userId, data);

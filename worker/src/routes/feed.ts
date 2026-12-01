@@ -132,7 +132,8 @@ feed.get("/", requireAuth, async (c) => {
   // Le sfide a tappe ("La mia giornata") escono invece come collage: al post vanno anche le
   // missioni e il titolo, il disegno lo fa il frontend (collage.js).
   const fotoPerPost = new Map<string, string[]>();
-  const collagePerPost = new Map<string, { titolo: string; dataInizio: string; missioni: string[] }>();
+  // `foto` per posizione di missione: una casella senza foto (es. l'augurio segreto) resta vuota.
+  const collagePerPost = new Map<string, { titolo: string; dataInizio: string; missioni: string[]; foto: (string | null)[] }>();
   // Post di una sfida di prova (sfide.solo_user_id): li vedono solo quell'atleta e la coach.
   const postNascosti = new Set<string>();
   const vedeTutto = c.var.user.role === "coach";
@@ -141,7 +142,7 @@ feed.get("/", requireAuth, async (c) => {
   ];
   if (urlSfide.length) {
     const { results: foto } = await c.env.DB.prepare(
-      `SELECT x.foto_url AS chiave, y.foto_url AS fotoUrl, s.titolo, s.data_inizio AS dataInizio, s.missioni,
+      `SELECT x.foto_url AS chiave, y.foto_url AS fotoUrl, y.missione, s.titolo, s.data_inizio AS dataInizio, s.missioni,
               s.solo_user_id AS soloUserId
        FROM sfide_foto x
        JOIN sfide_foto y ON y.sfida_id = x.sfida_id AND y.user_id = x.user_id
@@ -150,13 +151,16 @@ feed.get("/", requireAuth, async (c) => {
        ORDER BY y.missione IS NULL, y.missione, y.id`
     )
       .bind(...urlSfide)
-      .all<{ chiave: string; fotoUrl: string; titolo: string; dataInizio: string; missioni: string | null; soloUserId: number | null }>();
+      .all<{ chiave: string; fotoUrl: string; missione: number | null; titolo: string; dataInizio: string; missioni: string | null; soloUserId: number | null }>();
     for (const f of foto) {
       if (f.soloUserId != null && f.soloUserId !== c.var.user.userId && !vedeTutto) postNascosti.add(f.chiave);
       fotoPerPost.set(f.chiave, [...(fotoPerPost.get(f.chiave) ?? []), f.fotoUrl]);
       if (f.missioni && !collagePerPost.has(f.chiave)) {
-        collagePerPost.set(f.chiave, { titolo: f.titolo, dataInizio: f.dataInizio, missioni: JSON.parse(f.missioni) });
+        const missioni = JSON.parse(f.missioni) as string[];
+        collagePerPost.set(f.chiave, { titolo: f.titolo, dataInizio: f.dataInizio, missioni, foto: missioni.map(() => null) });
       }
+      const col = collagePerPost.get(f.chiave);
+      if (col && f.missione != null) col.foto[f.missione] = f.fotoUrl;
     }
   }
 
@@ -167,6 +171,8 @@ feed.get("/", requireAuth, async (c) => {
   for (const p of posts) if (p.calendario) cal.set(p.id, JSON.parse(p.calendario));
   const casellaPerPost = new Map<number, Record<string, unknown>>();
   const gruppoPerPost = new Map<number, Record<string, unknown>>();
+  // Augurio segreto ricevuto (casella "augurio"): il post è di chi l'ha ricevuto.
+  const augurioPerPost = new Map<number, Record<string, unknown>>();
   const postCalNascosti = new Set<number>();
   if (cal.size) {
     const idSfide = [...new Set([...cal.values()].map((x) => x.sfida))];
@@ -200,7 +206,9 @@ feed.get("/", requireAuth, async (c) => {
       const missioni = JSON.parse(sf.missioni) as string[];
       const dal = JSON.parse(sf.missioniDal) as string[];
       const info = { sfida: sf.id, titolo: sf.titolo, missione: x.missione, testo: missioni[x.missione] ?? "", dal: dal[x.missione] ?? null };
-      if (x.tipo === "foto") {
+      if (x.tipo === "augurio") {
+        augurioPerPost.set(p.id, info);
+      } else if (x.tipo === "foto") {
         casellaPerPost.set(p.id, { ...info, didascalia: p.contenutoUrl ? (didascalie.get(p.contenutoUrl) ?? null) : null });
       } else {
         const { results: foto } = await c.env.DB.prepare(
@@ -238,6 +246,7 @@ feed.get("/", requireAuth, async (c) => {
         calendario: undefined,
         casella: casellaPerPost.get(p.id) ?? null,
         gruppo: gruppoPerPost.get(p.id) ?? null,
+        augurio: augurioPerPost.get(p.id) ?? null,
         foto: p.contenutoUrl ? (fotoPerPost.get(p.contenutoUrl) ?? [p.contenutoUrl]) : [],
         collage: p.contenutoUrl ? (collagePerPost.get(p.contenutoUrl) ?? null) : null,
         fotoUrl: daCoach ? (coach?.fotoUrl ?? null) : p.fotoUrl,

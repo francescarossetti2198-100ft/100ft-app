@@ -45,7 +45,7 @@ function datiVittoria(p) {
 function fotoPostHtml(p) {
   if (p.collage) {
     // Il proprio collage si può scaricare anche da qui.
-    const dati = { ...p.collage, foto: p.foto };
+    const dati = { ...p.collage, foto: p.collage.foto ?? p.foto };
     const mio = p.userId != null && p.userId === getUser()?.userId;
     return `<div style="margin-top:10px">${collageHtml(dati)}${mio ? scaricaCollageHtml(dati) : ""}</div>`;
   }
@@ -211,6 +211,18 @@ function portaAlPost(card, apriCommenti) {
 }
 
 // TODO: filtri per tipo.
+// Augurio segreto del Calendario dell'Avvento: il post è di chi l'ha ricevuto, chi l'ha
+// scritto resta un segreto. Un bigliettino con l'augurio tra virgolette.
+function augurioHtml(p) {
+  return `
+    <div style="margin-top:10px; padding:16px; border-radius:14px; border:1px solid var(--border);
+         background:color-mix(in srgb, var(--accent) 12%, var(--surface-2))">
+      <p class="mono" style="font-size:11px; text-transform:uppercase; letter-spacing:.5px; color:var(--mute)">
+        🎁 Calendario dell'Avvento · da un compagno segreto</p>
+      <p style="margin-top:8px; font-size:16px; line-height:1.45; white-space:pre-line; overflow-wrap:anywhere">«${esc(p.testo)}»</p>
+    </div>`;
+}
+
 // Collage di gruppo di una casella del Calendario dell'Avvento (post della coach del 30/12):
 // tutte le foto di chi l'ha fatta, con il nome sotto. Stile "poster" come collage.js.
 const MESI_CORTI_FEED = ["GEN", "FEB", "MAR", "APR", "MAG", "GIU", "LUG", "AGO", "SET", "OTT", "NOV", "DIC"];
@@ -481,6 +493,7 @@ export async function montaFeed(list, opts = {}) {
         if (vittoria) info = { ...info, azione: `è l'Atleta del Mese di ${vittoria.nomeMese}` };
         if (p.casella) info = { icona: "🗓️", azione: "ha aperto una casella" };
         if (p.gruppo) info = { icona: "🎄", azione: "Calendario dell'Avvento" };
+        if (p.augurio) info = { icona: "🤫", azione: "ha ricevuto un augurio segreto" };
         const daCoach = p.tipo === "annuncio_coach" || p.tipo === "allenamento" || p.tipo === "merenda";
         const autore = daCoach ? "Coach" : p.nickname || p.nome || "Atleta";
 
@@ -529,6 +542,8 @@ export async function montaFeed(list, opts = {}) {
               ? vittoriaHtml(p, vittoria)
               : p.tipo === "compleanno"
               ? compleannoHtml(p, autore)
+              : p.augurio
+              ? augurioHtml(p)
               : `<p style="margin-top:8px; white-space:pre-line">${linkify(p.testo)}</p>`}
             ${fotoPostHtml(p)}
             ${p.casella?.didascalia

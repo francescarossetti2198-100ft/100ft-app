@@ -806,7 +806,7 @@ const REGOLAMENTO = [
       "I punti alimentano la classifica (settimana, mese, totale). Quanto vale ogni attività:",
     extra: `
       <ul style="list-style:none; padding:0; margin:8px 0 0; display:flex; flex-direction:column; gap:6px">
-        <li class="mono" style="font-size:13px">🏋️ Presenza confermata dalla coach — <strong>+10 punti</strong></li>
+        <li class="mono" style="font-size:13px">🏋️ Presenza confermata dalla coach — <strong>+10 punti</strong> (a dicembre +5)</li>
         <li class="mono" style="font-size:13px">📅 Settimana completa (lunedì, mercoledì e venerdì) — <strong>+10 punti</strong>, una volta al mese</li>
         <li class="mono" style="font-size:13px">🎯 Sfida completata — <strong>+10 punti</strong></li>
         <li class="mono" style="font-size:13px">🏅 Tutte le sfide del mese completate — <strong>+10 punti</strong></li>

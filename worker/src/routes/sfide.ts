@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import type { Env, SessionUser } from "../types";
 import { requireAuth, requireCoach } from "../middleware/auth";
 import { awardXp } from "../lib/xp";
@@ -11,6 +11,7 @@ import { adessoRoma, mezzanotteRomaUtc } from "../lib/oggi";
 import { classificaNascostaPer } from "../lib/suspense";
 import { faseVotazione } from "../lib/votazioneSfide";
 import { parseFotoPersonalizzazione } from "../lib/fotoPersonalizzazione";
+import { tipoCasella, consegnaAugurioTardivo } from "../lib/auguriCalendario";
 
 type Variables = { user: SessionUser };
 const sfide = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -149,7 +150,8 @@ sfide.get("/", requireAuth, async (c) => {
   const { results } = await c.env.DB.prepare(
     `SELECT s.id, s.titolo, s.descrizione, s.tipo, s.criterio, s.punti, s.flash, s.data_inizio, s.data_fine,
             s.foto_richieste AS fotoRichieste, s.votazione_dal, s.votazione_fino, s.risultati_dal,
-            s.punti_vincitore AS puntiVincitore, s.missioni, s.missioni_dal, s.missioni_foto, s.solo_user_id AS soloUserId,
+            s.punti_vincitore AS puntiVincitore, s.missioni, s.missioni_dal, s.missioni_foto, s.missioni_tipo, s.auguri_dal AS auguriDal, s.solo_user_id AS soloUserId,
+            (SELECT json_group_array(g.missione) FROM auguri_calendario g WHERE g.sfida_id = s.id AND g.user_id = ?) AS auguriFatti,
             (SELECT COUNT(*) FROM sfide_foto f WHERE f.sfida_id = s.id AND f.user_id = ?) AS fotoCaricate,
             (SELECT json_group_array(json_object('missione', f.missione, 'foto', f.foto_url, 'giorno', f.giorno)) FROM sfide_foto f
               WHERE f.sfida_id = s.id AND f.user_id = ? AND f.missione IS NOT NULL) AS missioniFatte,
@@ -162,9 +164,9 @@ sfide.get("/", requireAuth, async (c) => {
      ORDER BY s.data_fine DESC`
   )
     // Sfida di prova (solo_user_id): agli atleti la vede solo il suo, la dashboard coach sempre.
-    .bind(...(!comeAtleta ? [io, io, io] : [io, io, io, oggi, io]))
+    .bind(...(!comeAtleta ? [io, io, io, io] : [io, io, io, io, oggi, io]))
     .all<Record<string, unknown> & {
-      flash: number; data_inizio: string; missioni: string | null; missioni_dal: string | null; missioni_foto: string | null; missioniFatte: string;
+      flash: number; data_inizio: string; missioni: string | null; missioni_dal: string | null; missioni_foto: string | null; missioni_tipo: string | null; auguriFatti: string; missioniFatte: string;
     }>();
 
   // Sfide a tappe: missioni come array di testi, e per ogni missione fatta la foto
@@ -173,9 +175,11 @@ sfide.get("/", requireAuth, async (c) => {
   // Sfida a calendario (missioni_dal, es. calendario dell'Avvento): ogni casella si sblocca
   // dal suo giorno e resta valida per sempre; agli atleti il testo di quelle ancora chiuse
   // non arriva (null), così resta una sorpresa.
-  const conMissioni = results.map(({ missioni, missioni_dal, missioni_foto, missioniFatte, ...s }) => {
+  const conMissioni = results.map(({ missioni, missioni_dal, missioni_foto, missioni_tipo, auguriFatti, missioniFatte, ...s }) => {
     if (!missioni) return s;
-    const fatte = JSON.parse(missioniFatte) as { missione: number; foto: string; giorno: string }[];
+    const fatte = JSON.parse(missioniFatte) as { missione: number; foto: string | null; giorno: string | null }[];
+    // Caselle "augurio segreto" già scritte: fatte, ma senza foto.
+    for (const m of JSON.parse(auguriFatti ?? "[]") as number[]) fatte.push({ missione: m, foto: null, giorno: null });
     const testi = JSON.parse(missioni) as string[];
     if (missioni_dal) {
       const dal = JSON.parse(missioni_dal) as string[];
@@ -184,6 +188,7 @@ sfide.get("/", requireAuth, async (c) => {
         missioni: comeAtleta ? testi.map((t, i) => (dal[i] && dal[i] > oggi ? null : t)) : testi,
         missioniDal: dal,
         missioniFoto: missioni_foto ? (JSON.parse(missioni_foto) as number[]) : null,
+        missioniTipo: missioni_tipo ? (JSON.parse(missioni_tipo) as string[]) : null,
         missioniFatte: fatte,
         giornoLasciato: null,
       };
@@ -301,9 +306,14 @@ sfide.get("/:id/votazione", requireAuth, async (c) => {
 sfide.get("/:id/caselle/:n", requireAuth, async (c) => {
   const sfidaId = Number(c.req.param("id"));
   const n = Number(c.req.param("n"));
-  const sfida = await c.env.DB.prepare(`SELECT missioni, missioni_dal, missioni_foto, solo_user_id FROM sfide WHERE id = ?`)
+  const sfida = await c.env.DB.prepare(
+    `SELECT missioni, missioni_dal, missioni_foto, missioni_tipo, auguri_dal, auguri_consegnati, solo_user_id FROM sfide WHERE id = ?`
+  )
     .bind(sfidaId)
-    .first<{ missioni: string | null; missioni_dal: string | null; missioni_foto: string | null; solo_user_id: number | null }>();
+    .first<{
+      missioni: string | null; missioni_dal: string | null; missioni_foto: string | null; missioni_tipo: string | null;
+      auguri_dal: string | null; auguri_consegnati: number; solo_user_id: number | null;
+    }>();
   const isCoach = c.var.user.role === "coach";
   if (!sfida?.missioni || !sfida.missioni_dal || (!isCoach && sfida.solo_user_id != null && sfida.solo_user_id !== c.var.user.userId)) {
     return c.json({ error: "Sfida non trovata" }, 404);
@@ -314,6 +324,37 @@ sfide.get("/:id/caselle/:n", requireAuth, async (c) => {
   const oggi = adessoRoma().toISOString().slice(0, 10);
   if (!isCoach && dal[n] && dal[n] > oggi) {
     return c.json({ error: `Questa casella si apre il ${dal[n].slice(8, 10)}/${dal[n].slice(5, 7)}` }, 403);
+  }
+
+  // Casella "augurio segreto": niente foto. Si vede il proprio augurio, quanti l'hanno
+  // scritto e, dopo la consegna, quello ricevuto (mai chi l'ha scritto).
+  if (tipoCasella(sfida.missioni_tipo, n) === "augurio") {
+    const io = c.var.user.userId;
+    const [mio, ricevuto, conta] = await Promise.all([
+      c.env.DB.prepare(`SELECT testo FROM auguri_calendario WHERE sfida_id = ? AND missione = ? AND user_id = ?`)
+        .bind(sfidaId, n, io)
+        .first<{ testo: string }>(),
+      c.env.DB.prepare(
+        `SELECT g.testo FROM auguri_consegne k JOIN auguri_calendario g ON g.id = k.augurio_id
+         WHERE k.sfida_id = ? AND k.missione = ? AND k.destinatario_id = ?`
+      )
+        .bind(sfidaId, n, io)
+        .first<{ testo: string }>(),
+      c.env.DB.prepare(`SELECT COUNT(*) AS n FROM auguri_calendario WHERE sfida_id = ? AND missione = ?`)
+        .bind(sfidaId, n)
+        .first<{ n: number }>(),
+    ]);
+    return c.json({
+      missione: missioni[n],
+      dal: dal[n] ?? null,
+      tipo: "augurio",
+      mioAugurio: mio?.testo ?? null,
+      ricevuto: ricevuto?.testo ?? null,
+      consegnaDal: sfida.auguri_dal,
+      consegnati: !!sfida.auguri_consegnati,
+      scritti: conta?.n ?? 0,
+      foto: [],
+    });
   }
 
   const { results } = await c.env.DB.prepare(
@@ -371,6 +412,58 @@ sfide.post("/:id/caselle/:n/didascalia", requireAuth, async (c) => {
   return c.json({ ok: true, didascalia });
 });
 
+// Casella "augurio segreto" del calendario: l'atleta scrive (o cambia, finché non sono stati
+// consegnati) il suo augurio per un compagno qualsiasi. Conta come casella fatta.
+sfide.post("/:id/caselle/:n/augurio", requireAuth, async (c) => {
+  const isCoach = c.var.user.role === "coach";
+  if (c.var.user.role !== "atleta" && !isCoach) return c.json({ error: "Solo gli atleti possono partecipare alle sfide" }, 403);
+  const sfidaId = Number(c.req.param("id"));
+  const n = Number(c.req.param("n"));
+  const body = await c.req.json<{ testo?: string }>().catch(() => ({}) as { testo?: string });
+  const testo = typeof body.testo === "string" ? body.testo.trim().slice(0, 300) : "";
+  if (testo.length < 3) return c.json({ error: "Scrivi il tuo augurio" }, 400);
+
+  const io = c.var.user.userId;
+  const sfida = await c.env.DB.prepare(
+    `SELECT s.*, EXISTS(SELECT 1 FROM partecipazioni_sfide p WHERE p.sfida_id = s.id AND p.user_id = ?) AS partecipato
+     FROM sfide s WHERE s.id = ?`
+  )
+    .bind(io, sfidaId)
+    .first<SfidaRiga>();
+  if (!sfida || !sfida.missioni || !sfida.missioni_dal || (!isCoach && sfida.solo_user_id != null && sfida.solo_user_id !== io)) {
+    return c.json({ error: "Sfida non trovata" }, 404);
+  }
+  if (tipoCasella(sfida.missioni_tipo, n) !== "augurio") return c.json({ error: "Casella non trovata" }, 404);
+  const oggi = adessoRoma().toISOString().slice(0, 10);
+  const dal = (JSON.parse(sfida.missioni_dal) as string[])[n];
+  if (dal && dal > oggi) return c.json({ error: `Questa casella si apre il ${dal.slice(8, 10)}/${dal.slice(5, 7)}` }, 400);
+  if (sfida.data_fine < oggi) return c.json({ error: "Sfida terminata" }, 400);
+
+  const esistente = await c.env.DB.prepare(`SELECT id FROM auguri_calendario WHERE sfida_id = ? AND missione = ? AND user_id = ?`)
+    .bind(sfidaId, n, io)
+    .first<{ id: number }>();
+  if (esistente) {
+    // Dopo la consegna qualcuno potrebbe già averlo ricevuto: non si cambia più.
+    if (sfida.auguri_consegnati) return c.json({ error: "Gli auguri sono già stati consegnati" }, 409);
+    await c.env.DB.prepare(`UPDATE auguri_calendario SET testo = ? WHERE id = ?`).bind(testo, esistente.id).run();
+    return c.json({ ok: true, completata: false });
+  }
+
+  await c.env.DB.prepare(`INSERT OR IGNORE INTO auguri_calendario (sfida_id, missione, user_id, testo) VALUES (?, ?, ?, ?)`)
+    .bind(sfidaId, n, io, testo)
+    .run();
+  if (sfida.auguri_consegnati) await consegnaAugurioTardivo(c.env, sfidaId, n, io);
+
+  // Può essere l'ultima casella mancante: allora la sfida è completata.
+  const fatte = await caselleFatte(c.env.DB, sfidaId, io);
+  if (fatte < sfida.foto_richieste || isCoach || sfida.partecipato) return c.json({ ok: true, completata: false });
+  // Nel Feed il post di completamento porta l'ultima foto (da lì nasce il collage personale).
+  const ultima = await c.env.DB.prepare(`SELECT foto_url FROM sfide_foto WHERE sfida_id = ? AND user_id = ? ORDER BY id DESC LIMIT 1`)
+    .bind(sfidaId, io)
+    .first<{ foto_url: string }>();
+  return completaSfida(c, sfida, ultima?.foto_url ?? null, null, null, oggi);
+});
+
 // Voto alla foto più bella: un voto a testa (si può cambiare finché è aperto), mai la propria.
 // Può votare ogni atleta, anche chi non ha caricato la foto, e anche la coach (Francesca).
 // Si vota per id della foto (partecipazione), così il client non sa di chi è.
@@ -416,15 +509,10 @@ sfide.post("/:id/partecipa", requireAuth, async (c) => {
   const sfidaId = Number(c.req.param("id"));
 
   const sfida = await c.env.DB.prepare(
-    `SELECT id, titolo, tipo, punti, flash, data_inizio, data_fine, foto_richieste, missioni, missioni_dal, solo_user_id,
-            votazione_dal, votazione_fino, risultati_dal FROM sfide WHERE id = ?`
+    `SELECT * FROM sfide WHERE id = ?`
   )
     .bind(sfidaId)
-    .first<{
-      id: number; titolo: string; tipo: string; punti: number; flash: number;
-      data_inizio: string; data_fine: string; foto_richieste: number; missioni: string | null; missioni_dal: string | null; solo_user_id: number | null;
-      votazione_dal: string | null; votazione_fino: string | null; risultati_dal: string | null;
-    }>();
+    .first<SfidaRiga>();
   if (!sfida || (!isCoach && sfida.solo_user_id != null && sfida.solo_user_id !== c.var.user.userId)) {
     return c.json({ error: "Sfida non trovata" }, 404);
   }
@@ -470,6 +558,9 @@ sfide.post("/:id/partecipa", requireAuth, async (c) => {
   if (sbloccoMissione && sbloccoMissione > oggi) {
     return c.json({ error: `Questa casella si apre il ${sbloccoMissione.slice(8, 10)}/${sbloccoMissione.slice(5, 7)}` }, 400);
   }
+  if (missioniDal && missione != null && tipoCasella(sfida.missioni_tipo, missione) === "augurio") {
+    return c.json({ error: "In questa casella si scrive un augurio, non serve la foto" }, 400);
+  }
 
   const fotoUrl = foto ? await salvaFoto(c.env.FOTO_SFIDE, "sfide", foto) : null;
 
@@ -507,16 +598,45 @@ sfide.post("/:id/partecipa", requireAuth, async (c) => {
         )
         .run();
     }
-    const n = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM sfide_foto WHERE sfida_id = ? AND user_id = ?`)
-      .bind(sfidaId, c.var.user.userId)
-      .first<{ n: number }>();
-    const caricate = n?.n ?? 0;
+    // Caselle fatte: le foto + gli auguri segreti già scritti.
+    const caricate = await caselleFatte(c.env.DB, sfidaId, c.var.user.userId);
     // La coach non completa mai la sfida (niente punti, partecipazione o trofei).
     if (caricate < sfida.foto_richieste || isCoach) {
       return c.json({ ok: true, completata: false, fotoCaricate: caricate, fotoRichieste: sfida.foto_richieste });
     }
   }
 
+  return completaSfida(c, sfida, fotoUrl, valore, fase, oggi);
+});
+
+type SfidaRiga = {
+  id: number; titolo: string; tipo: string; punti: number; flash: number;
+  data_inizio: string; data_fine: string; foto_richieste: number; missioni: string | null; missioni_dal: string | null;
+  missioni_tipo: string | null; auguri_consegnati: number; solo_user_id: number | null;
+  votazione_dal: string | null; votazione_fino: string | null; risultati_dal: string | null; partecipato?: number;
+};
+
+// Foto caricate + auguri segreti scritti dall'atleta in una sfida (le caselle fatte).
+async function caselleFatte(db: D1Database, sfidaId: number, userId: number): Promise<number> {
+  const r = await db.prepare(
+    `SELECT (SELECT COUNT(*) FROM sfide_foto WHERE sfida_id = ?1 AND user_id = ?2)
+          + (SELECT COUNT(*) FROM auguri_calendario WHERE sfida_id = ?1 AND user_id = ?2) AS n`
+  )
+    .bind(sfidaId, userId)
+    .first<{ n: number }>();
+  return r?.n ?? 0;
+}
+
+// Sfida completata: partecipazione, punti, post nel Feed, anelli, trofei e bonus del mese.
+async function completaSfida(
+  c: Context<{ Bindings: Env; Variables: Variables }>,
+  sfida: SfidaRiga,
+  fotoUrl: string | null,
+  valore: string | null,
+  fase: ReturnType<typeof faseVotazione>,
+  oggi: string
+) {
+  const sfidaId = sfida.id;
   const prima = await snapshotProgressione(c.env.DB, c.var.user.userId);
 
   // `INSERT OR IGNORE` (vincolo UNIQUE su sfida_id+user_id): due tap ravvicinati non
@@ -557,7 +677,7 @@ sfide.post("/:id/partecipa", requireAuth, async (c) => {
   await verificaBonusMese(c.env.DB, c.var.user.userId, sfida.data_inizio.slice(0, 7));
 
   return c.json({ ok: true, completata: true });
-});
+}
 
 // Stato dei 2 trofei di stagione dell'atleta (Set–Dic / Gen–Lug) — pagina Sfide + Profilo.
 sfide.get("/trofei", requireAuth, async (c) => {

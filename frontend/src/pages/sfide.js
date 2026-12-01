@@ -598,7 +598,8 @@ function calendarioHtml(s, oggi, { caricabile }) {
     const m = s.missioni[i];
     const dal = s.missioniDal[i];
     const aperta = !dal || dal <= oggi;
-    const mia = fatte.get(i);
+    const mia = fatte.get(i); // la propria foto (null per l'augurio segreto, che non ne ha)
+    const fatta = fatte.has(i);
     const emoji = m ? nomeMissione(m).emoji : "";
     const sfondo = mia
       ? `background:center/cover no-repeat url('${mediaUrl(mia)}');`
@@ -608,13 +609,13 @@ function calendarioHtml(s, oggi, { caricabile }) {
     const bordoOggi = dal === oggi ? "box-shadow:0 0 0 2px var(--accent);" : "";
     return `
       <button type="button" class="cal-casella" data-n="${i}"
-        aria-label="Casella del ${g} ${MESI_LUNGHI[mese - 1].toLowerCase()}${mia ? ", fatta" : aperta ? "" : ", chiusa"}"
+        aria-label="Casella del ${g} ${MESI_LUNGHI[mese - 1].toLowerCase()}${fatta ? ", fatta" : aperta ? "" : ", chiusa"}"
         style="position:relative; aspect-ratio:1; border:none; border-radius:8px; padding:0; cursor:pointer; overflow:hidden;
                color:var(--text); ${sfondo} ${bordoOggi}">
         ${mia ? `<span style="position:absolute; inset:0; background:linear-gradient(to bottom, rgba(0,0,0,.55), transparent 60%)"></span>` : ""}
         <span class="mono" style="position:absolute; top:3px; left:4px; font-weight:700; font-size:12px; line-height:1; ${mia ? "color:#fff;" : ""}">${g}</span>
         <span style="position:absolute; right:3px; bottom:2px; font-size:${mia ? "10px" : "15px"}; line-height:1;
-                     ${aperta ? "" : "opacity:.5;"}">${mia ? "✅" : aperta ? emoji || "📷" : "🔒"}</span>
+                     ${aperta ? "" : "opacity:.5;"}">${fatta ? "✅" : aperta ? emoji || "📷" : "🔒"}</span>
       </button>`;
   };
 
@@ -742,6 +743,7 @@ async function apriCasella(sfidaId, n, { caricabile, onDone, onCompletata }) {
     const giorno = d.dal
       ? new Date(`${d.dal}T12:00:00`).toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long" })
       : "";
+    if (d.tipo === "augurio") return disegnaAugurio(d, nome, spiegazione, giorno);
     const mia = d.foto.find((f) => f.mia);
     const tot = d.foto.length;
     const doppia = d.fotoPerCasella === 2;
@@ -941,6 +943,73 @@ async function apriCasella(sfidaId, n, { caricabile, onDone, onCompletata }) {
       btnDoppia.textContent = "Carica prima e dopo";
     });
   };
+
+  // Casella "augurio segreto" (16/12): niente foto. Si scrive un augurio per un compagno
+  // qualsiasi; il giorno della consegna ognuno ne riceve uno di un altro, senza sapere di chi.
+  const disegnaAugurio = (d, nome, spiegazione, giorno) => {
+    const quando = d.consegnaDal
+      ? new Date(`${d.consegnaDal.slice(0, 10)}T12:00:00`).toLocaleDateString("it-IT", { day: "numeric", month: "long" }) +
+        ` alle ${d.consegnaDal.slice(11, 16)}`
+      : "";
+    const biglietto = (titolo, testo, sfondo) => `
+      <div style="margin-top:14px; padding:16px; border-radius:14px; background:${sfondo}; border:1px solid var(--border)">
+        <p class="mono" style="font-size:11px; text-transform:uppercase; letter-spacing:.5px; color:var(--mute)">${titolo}</p>
+        <p style="margin-top:8px; font-size:16px; line-height:1.45; white-space:pre-line; overflow-wrap:anywhere">«${escHtml(testo)}»</p>
+      </div>`;
+    const campo = (valore) => `
+      <textarea class="cal-augurio" maxlength="300" rows="4" placeholder="Scrivi il tuo augurio per un compagno di 100FT…"
+        style="width:100%; margin-top:14px; padding:12px; border-radius:12px; border:1px solid var(--border);
+               background:var(--surface-2); color:var(--text); font:inherit; font-size:15px; resize:vertical; box-sizing:border-box">${escHtml(valore ?? "")}</textarea>
+      <button type="button" class="btn cal-invia-augurio" style="width:100%; margin-top:10px">${valore ? "Salva le modifiche" : "Invia l'augurio 🤫"}</button>
+      <p class="error-text cal-errore" hidden style="margin-top:6px"></p>`;
+
+    let mio = "";
+    if (d.ricevuto) mio += biglietto("🎁 Il tuo augurio segreto", d.ricevuto, "color-mix(in srgb, var(--accent) 14%, var(--surface-2))");
+    if (d.mioAugurio) {
+      mio += biglietto("✉️ Il tuo augurio, partito in segreto", d.mioAugurio, "var(--surface-2)");
+      if (!d.consegnati) {
+        mio += `<p class="mono" style="font-size:12px; margin-top:8px">Il ${escHtml(quando)} riceverai l'augurio di un compagno, senza sapere di chi 🎁</p>
+          <button type="button" class="cal-modifica-augurio mono" style="margin-top:6px; padding:0; border:none; background:none; color:var(--accent); font-size:12px; cursor:pointer">✏️ Modifica il tuo augurio</button>`;
+      } else if (!d.ricevuto) {
+        mio += `<p class="mono" style="font-size:12px; margin-top:8px">Il tuo augurio segreto arriva appena qualcun altro scrive il suo 🎁</p>`;
+      }
+    } else if (caricabile) {
+      mio += campo("");
+    }
+
+    box.innerHTML = `${CHIUDI_BTN}
+      <p class="kicker" style="text-transform:uppercase">${escHtml(giorno)}</p>
+      <p style="font-family:var(--font-ui); font-weight:800; font-size:22px; margin-top:4px; padding-right:24px">${escHtml(nome)}</p>
+      ${spiegazione ? `<p class="mono" style="color:var(--mute); font-size:13px; margin-top:4px">${escHtml(spiegazione)}</p>` : ""}
+      ${mio}
+      <p class="mono" style="font-size:12px; margin-top:18px; color:var(--mute)">✉️ ${d.scritti} ${d.scritti === 1 ? "augurio scritto" : "auguri scritti"} finora</p>`;
+
+    const collega = () => {
+      const btn = box.querySelector(".cal-invia-augurio");
+      btn?.addEventListener("click", async () => {
+        const errEl = box.querySelector(".cal-errore");
+        errEl.hidden = true;
+        btn.disabled = true;
+        try {
+          const r = await api.post(`/sfide/${sfidaId}/caselle/${n}/augurio`, { testo: box.querySelector(".cal-augurio").value });
+          if (r?.completata) onCompletata?.();
+          onDone?.();
+          await disegna();
+        } catch (err) {
+          errEl.textContent = err instanceof ApiError ? err.message : "Errore imprevisto";
+          errEl.hidden = false;
+          btn.disabled = false;
+        }
+      });
+    };
+    box.querySelector(".cal-modifica-augurio")?.addEventListener("click", (e) => {
+      e.currentTarget.insertAdjacentHTML("afterend", campo(d.mioAugurio));
+      e.currentTarget.remove();
+      collega();
+    });
+    collega();
+  };
+
   await disegna();
 }
 

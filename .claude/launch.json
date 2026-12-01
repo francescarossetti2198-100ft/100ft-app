@@ -13,6 +13,36 @@
       "port": 5173
     },
     {
+      "name": "100ft-frontend-alt",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "--prefix",
+        "frontend",
+        "vite",
+        "frontend",
+        "--port",
+        "5191",
+        "--strictPort"
+      ],
+      "port": 5191
+    },
+    {
+      "name": "100ft-frontend-lan",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "--prefix",
+        "frontend",
+        "vite",
+        "frontend",
+        "--config",
+        "frontend/vite.lan.config.js",
+        "--port",
+        "5180",
+        "--strictPort"
+      ],
+      "port": 5180
+    },
+    {
       "name": "100ft-worker",
       "runtimeExecutable": "npm",
       "runtimeArgs": [
@@ -22,6 +52,24 @@
         "worker"
       ],
       "port": 8787
+    },
+    {
+      "name": "100ft-worker-cron",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "--prefix",
+        "worker",
+        "wrangler",
+        "dev",
+        "--cwd",
+        "worker",
+        "--port",
+        "8791",
+        "--inspector-port",
+        "9231",
+        "--test-scheduled"
+      ],
+      "port": 8791
     }
   ]
 }

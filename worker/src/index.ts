@@ -41,6 +41,7 @@ import { pubblicaMerendaDelGiornoSeAttivo } from "./lib/merendaFeed";
 import { assegnaAtletaDelMeseSeAttivo } from "./lib/atletaMese";
 import { chiudiVotazioniScadute } from "./lib/votazioneSfide";
 import { pubblicaCollageCalendarioSeAttivo } from "./lib/calendarioCollage";
+import { consegnaAuguriSeAttivo } from "./lib/auguriCalendario";
 import { inviaPushSfidaLampoSeAttivo } from "./lib/sfidaLampoPush";
 import { pubblicaCompleanniSeAttivo } from "./lib/compleanniFeed";
 import { rilevaSorpassi } from "./lib/notifiche";
@@ -141,6 +142,8 @@ export default {
     ctx.waitUntil(inviaPushSfidaLampoSeAttivo(env));
     // Calendario dell'Avvento: i collage di gruppo di ogni casella nel Feed (lib/calendarioCollage.ts).
     ctx.waitUntil(pubblicaCollageCalendarioSeAttivo(env));
+    // Calendario dell'Avvento: consegna degli auguri segreti (lib/auguriCalendario.ts).
+    ctx.waitUntil(consegnaAuguriSeAttivo(env));
     // Promemoria "ti mancano delle sfide del mese" agli orari decisi dalla coach.
     ctx.waitUntil(inviaPromemoriaSfideMeseSeAttivo(env));
     // Sorpassi in classifica per la campanella delle notifiche (lib/notifiche.ts).
