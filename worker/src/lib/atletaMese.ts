@@ -23,6 +23,25 @@ function oraRoma(): { giorno: number; oraMinuti: string } {
   return { giorno: Number(get("day")), oraMinuti: `${get("hour")}:${get("minute")}` };
 }
 
+// Testo del post "Classifica di <mese>": prima riga fissa (il Feed la riconosce e disegna la
+// classifica, frontend/src/pages/feed.js), poi una riga per atleta con punti > 0, con
+// posizione "sportiva" (1, 2, 2, 4) come nella classifica dell'app. Resta leggibile anche
+// come testo semplice (ricerca nel Feed, condivisione WhatsApp).
+export function testoClassificaMese(mese: number, classifica: { nome: string | null; punti: number }[]): string {
+  const righe: string[] = [];
+  let puntiPrec: number | null = null;
+  let posPrec = 0;
+  classifica
+    .filter((r) => r.punti > 0)
+    .forEach((r, i) => {
+      const pos = r.punti === puntiPrec ? posPrec : i + 1;
+      puntiPrec = r.punti;
+      posPrec = pos;
+      righe.push(`${pos}. ${(r.nome ?? "Atleta").trim()} — ${r.punti} punti`);
+    });
+  return `📊 Classifica di ${MESI[mese - 1]}\n${righe.join("\n")}`;
+}
+
 // Assegna "Atleta del mese" per il mese appena concluso — automatico, sui punti xp_log
 // dello stesso periodo usato dalla classifica "Mese" (stessa fonte di verità, stesso
 // filtro atleti attivi). A pari merito vincono tutti quelli col punteggio massimo. Se
@@ -53,15 +72,16 @@ export async function assegnaAtletaDelMeseSeAttivo(env: Env): Promise<void> {
   const fine = mese === 12 ? mezzanotteRomaUtc(anno + 1, 1) : mezzanotteRomaUtc(anno, mese + 1);
 
   const { results: classifica } = await env.DB.prepare(
-    `SELECT u.id AS userId, COALESCE(SUM(x.xp_assegnati), 0) AS punti
+    `SELECT u.id AS userId, COALESCE(p.nickname, p.nome) AS nome, COALESCE(SUM(x.xp_assegnati), 0) AS punti
      FROM users u
+     LEFT JOIN athlete_profile p ON p.user_id = u.id
      LEFT JOIN xp_log x ON x.user_id = u.id AND x.data >= ? AND x.data < ?
      WHERE u.role = 'atleta' AND u.status = 'attivo'
      GROUP BY u.id
-     ORDER BY punti DESC`
+     ORDER BY punti DESC, p.nome ASC`
   )
     .bind(inizio, fine)
-    .all<{ userId: number; punti: number }>();
+    .all<{ userId: number; nome: string | null; punti: number }>();
 
   const massimo = classifica[0]?.punti ?? 0;
   if (massimo <= 0) return; // nessuno ha fatto punti: nessun vincitore
@@ -78,6 +98,15 @@ export async function assegnaAtletaDelMeseSeAttivo(env: Env): Promise<void> {
       )
     )
   );
+
+  // Subito sotto l'Atleta del mese, la classifica completa di quel mese (Francesca, dic 2026):
+  // così tutti vedono come si sono posizionati. Post della coach (user_id NULL), datato un
+  // secondo prima così nel Feed (ordinato dal più recente) il vincitore resta sopra.
+  await env.DB.prepare(
+    `INSERT INTO post_feed (user_id, tipo, testo, data) VALUES (NULL, 'annuncio_coach', ?, datetime('now', '-1 second'))`
+  )
+    .bind(testoClassificaMese(mese, classifica))
+    .run();
 
   // Un post nel Feed per ciascun vincitore (a pari merito, ognuno ha il suo momento).
   // Se quel mese c'è un premio a sorpresa (lib/scontiAbbonamento.ts), va nella seconda riga

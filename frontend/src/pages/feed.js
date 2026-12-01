@@ -99,6 +99,42 @@ function vittoriaHtml(p, v) {
     </div>`;
 }
 
+// Post "Classifica di <mese>" (cron worker/src/lib/atletaMese.ts, subito dopo l'Atleta del
+// mese): prima riga "📊 Classifica di <mese>", poi "<pos>. <nome> — <punti> punti". Qui
+// diventa una classifica vera, col podio in evidenza. Testo diverso → null (post normale).
+function datiClassificaMese(p) {
+  const righe = String(p.testo ?? "").split("\n");
+  const m = /^📊 Classifica di ([a-zà]+)$/i.exec(righe[0]?.trim() ?? "");
+  if (!m || !MESI_FEED.includes(m[1].toLowerCase())) return null;
+  const atleti = righe
+    .slice(1)
+    .map((r) => /^(\d+)\.\s+(.+?)\s+—\s+(\d+)\s+punti$/.exec(r.trim()))
+    .filter(Boolean)
+    .map((x) => ({ pos: Number(x[1]), nome: x[2], punti: Number(x[3]) }));
+  return atleti.length ? { nomeMese: m[1].toLowerCase(), atleti } : null;
+}
+const MEDAGLIE = { 1: "🥇", 2: "🥈", 3: "🥉" };
+function classificaMeseHtml(c) {
+  return `
+    <div style="margin-top:12px; border-radius:14px; padding:14px 12px; background:var(--surface-2)">
+      <p class="kicker" style="color:#F4B740; text-align:center">📊 Classifica finale · ${c.nomeMese}</p>
+      <ol style="list-style:none; padding:0; margin:10px 0 0; display:flex; flex-direction:column; gap:6px">
+        ${c.atleti
+          .map((a) => {
+            const podio = a.pos <= 3;
+            return `
+              <li style="display:flex; align-items:center; gap:10px; padding:${podio ? "9px 10px" : "6px 10px"};
+                         border-radius:10px; ${podio ? "background:color-mix(in srgb, #F4B740 12%, transparent);" : ""}">
+                <span class="mono" style="flex:0 0 28px; text-align:center; font-size:${podio ? "20px" : "13px"}; color:var(--mute)">${MEDAGLIE[a.pos] ?? `${a.pos}.`}</span>
+                <span style="flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; ${podio ? "font-weight:700" : ""}">${esc(a.nome)}</span>
+                <span class="mono" style="flex:0 0 auto; font-size:13px; ${podio ? "font-weight:700" : "color:var(--mute)"}">${a.punti} pt</span>
+              </li>`;
+          })
+          .join("")}
+      </ol>
+    </div>`;
+}
+
 // Post di compleanno (cron worker/src/lib/compleanniFeed.ts, alle 11:00 del giorno): foto
 // profilo grande del festeggiato su uno sfondo di festa con coriandoli, e la frase d'auguri.
 const CORIANDOLI = [
@@ -491,6 +527,8 @@ export async function montaFeed(list, opts = {}) {
         let info = TIPO_INFO[p.tipo] ?? { icona: "•", azione: "" };
         const vittoria = p.tipo === "athlete_of_week" ? datiVittoria(p) : null;
         if (vittoria) info = { ...info, azione: `è l'Atleta del Mese di ${vittoria.nomeMese}` };
+        const classificaMese = p.tipo === "annuncio_coach" ? datiClassificaMese(p) : null;
+        if (classificaMese) info = { icona: "📊", azione: `classifica di ${classificaMese.nomeMese}` };
         if (p.casella) info = { icona: "🗓️", azione: "ha aperto una casella" };
         if (p.gruppo) info = { icona: "🎄", azione: "Calendario dell'Avvento" };
         if (p.augurio) info = { icona: "🤫", azione: "ha ricevuto un augurio segreto" };
@@ -540,6 +578,8 @@ export async function montaFeed(list, opts = {}) {
             </div>
             ${vittoria
               ? vittoriaHtml(p, vittoria)
+              : classificaMese
+              ? classificaMeseHtml(classificaMese)
               : p.tipo === "compleanno"
               ? compleannoHtml(p, autore)
               : p.augurio
