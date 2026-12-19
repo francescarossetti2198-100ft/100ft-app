@@ -67,6 +67,19 @@ function base64urlJson(obj: unknown): string {
   return bytesToB64url(new TextEncoder().encode(JSON.stringify(obj)));
 }
 
+// Il token vale per tutti i dispositivi dello stesso servizio (Apple, Google): si riusa per
+// un'ora invece di firmarne uno per ogni notifica.
+const jwtSalvati = new Map<string, { jwt: string; finoA: number }>();
+
+async function vapidJwt(endpoint: string, publicKey: string, privateKey: string): Promise<string> {
+  const { origin } = new URL(endpoint);
+  const salvato = jwtSalvati.get(origin);
+  if (salvato && salvato.finoA > Date.now()) return salvato.jwt;
+  const jwt = await buildVapidJwt(endpoint, publicKey, privateKey);
+  jwtSalvati.set(origin, { jwt, finoA: Date.now() + 60 * 60 * 1000 });
+  return jwt;
+}
+
 async function buildVapidJwt(endpoint: string, publicKey: string, privateKey: string): Promise<string> {
   const url = new URL(endpoint);
   const aud = `${url.protocol}//${url.host}`;
@@ -154,7 +167,7 @@ export async function sendWebPush(
   // notifica veniva scartata prima di comparire. Ogni promemoria passa un valore adatto.
   ttlSecondi = 43200
 ): Promise<Response> {
-  const jwt = await buildVapidJwt(subscription.endpoint, vapidPublicKey, vapidPrivateKey);
+  const jwt = await vapidJwt(subscription.endpoint, vapidPublicKey, vapidPrivateKey);
   const body = await encryptPayload(JSON.stringify(payload), subscription);
 
   return fetch(subscription.endpoint, {
@@ -170,5 +183,6 @@ export async function sendWebPush(
       Authorization: `vapid t=${jwt}, k=${vapidPublicKey}`,
     },
     body: body as BodyInit,
+    signal: AbortSignal.timeout(15000),
   });
 }

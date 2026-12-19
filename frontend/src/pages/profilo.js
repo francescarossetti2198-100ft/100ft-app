@@ -815,10 +815,9 @@ const REGOLAMENTO = [
         <li class="mono" style="font-size:13px">🗒️ Questionario del mese — <strong>+15 punti</strong></li>
       </ul>
       <p style="font-size:13px; margin-top:12px">
-        <strong>💧 Daily Drop</strong> — ogni tanto, in un giorno di allenamento, a un'ora
-        a sorpresa arriva una notifica: lo scopo è ricordarti di bere. Fermati, bevi un
-        sorso d'acqua e condividi la foto del momento. Non capita tutti i giorni; se
-        rispondi prendi +5 punti.
+        <strong>💧 Daily Drop</strong> — per ora ci sono solo quelli speciali di Natale e
+        Capodanno: a sorpresa arriva una notifica, hai 15 minuti per condividere la foto
+        del momento. Se rispondi prendi +5 punti.
       </p>
       <p style="font-size:13px; margin-top:8px">
         <strong>📅 Settimana completa</strong> — la prima settimana del mese in cui ti alleni

@@ -18,9 +18,9 @@ INSERT INTO sfide_extra (anno, mese, titolo, descrizione, punti, criterio) VALUE
 
 -- "Daily Drop di Natale e Capodanno": automatica (criterio 'daily_drop_date:…',
 -- lib/extraDailyDrop.ts). I due Daily Drop speciali sono in lib/dailyDropOrario.ts
--- (DAILY_DROP_SPECIALI): 25/12 a sorpresa 14:00–15:40 con 10 minuti per rispondere, 1/1 a
+-- (DAILY_DROP_SPECIALI): 25/12 a sorpresa 14:00–15:40 con 15 minuti per rispondere, 1/1 a
 -- sorpresa 00:05–00:30 con 15 minuti. Punti datati 31/12 anche se l'ultimo è il 1° gennaio.
 INSERT INTO sfide_extra (anno, mese, titolo, descrizione, punti, criterio) VALUES
   (2026, 12, '🥂 Daily Drop di Natale e Capodanno',
-   'Il 25 dicembre, tra le 14 e le 16, arriva il Daily Drop di Natale: una foto con i tuoi parenti, hai 10 minuti. Subito dopo la mezzanotte di Capodanno arriva quello del brindisi, hai 15 minuti. Rispondi a tutti e due e i punti arrivano da soli!',
+   'Il 25 dicembre, tra le 14 e le 16, arriva il Daily Drop di Natale: una foto con i tuoi parenti, hai 15 minuti. Subito dopo la mezzanotte di Capodanno arriva quello del brindisi, hai 15 minuti. Rispondi a tutti e due e i punti arrivano da soli!',
    10, 'daily_drop_date:2026-12-25,2027-01-01');

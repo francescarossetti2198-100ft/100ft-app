@@ -1,3 +1,4 @@
+import { WorkerEntrypoint } from "cloudflare:workers";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
@@ -28,7 +29,7 @@ import sfideExtra from "./routes/sfide-extra";
 import atletaMese from "./routes/atleta-mese";
 import notifiche from "./routes/notifiche";
 import testForza from "./routes/test-forza";
-import { inviaDailyDropSeAttivo } from "./lib/dailyDropPush";
+import { inviaDailyDropSeAttivo, inviaGruppo } from "./lib/dailyDropPush";
 import { inviaPromemoriaAllenamentoSeAttivo } from "./lib/promemoriaPush";
 import { inviaFeedbackMensileSeAttivo } from "./lib/feedbackMensilePush";
 import { inviaAppelloSeAttivo } from "./lib/appelloPush";
@@ -43,6 +44,7 @@ import { chiudiVotazioniScadute } from "./lib/votazioneSfide";
 import { pubblicaCollageCalendarioSeAttivo } from "./lib/calendarioCollage";
 import { consegnaAuguriSeAttivo } from "./lib/auguriCalendario";
 import { inviaPushSfidaLampoSeAttivo } from "./lib/sfidaLampoPush";
+import { inviaPushCasellaSeAttivo } from "./lib/casellaCalendarioPush";
 import { pubblicaCompleanniSeAttivo } from "./lib/compleanniFeed";
 import { rilevaSorpassi } from "./lib/notifiche";
 import { inviaPromemoriaSfideMeseSeAttivo } from "./lib/promemoriaSfideMesePush";
@@ -115,6 +117,14 @@ app.onError((err, c) => {
   return c.json({ error: "Si è verificato un errore imprevisto. Riprova tra poco." }, 500);
 });
 
+// Invio di un piccolo gruppo di push in un'esecuzione separata (binding INVIO_PUSH in
+// wrangler.toml). Non è raggiungibile da internet: lo chiama solo il worker stesso.
+export class InvioPush extends WorkerEntrypoint<Env> {
+  async invia(...args: Parameters<typeof inviaGruppo> extends [Env, ...infer A] ? A : never): Promise<void> {
+    await inviaGruppo(this.env, ...args);
+  }
+}
+
 export default {
   fetch: app.fetch,
   // Cron Trigger (wrangler.toml [triggers]) — controlla ogni minuto se è ora del Daily Drop
@@ -140,6 +150,8 @@ export default {
     );
     ctx.waitUntil(pubblicaCompleanniSeAttivo(env));
     ctx.waitUntil(inviaPushSfidaLampoSeAttivo(env));
+    // Calendario dell'Avvento: avviso quando si apre una casella (lib/casellaCalendarioPush.ts).
+    ctx.waitUntil(inviaPushCasellaSeAttivo(env));
     // Calendario dell'Avvento: i collage di gruppo di ogni casella nel Feed (lib/calendarioCollage.ts).
     ctx.waitUntil(pubblicaCollageCalendarioSeAttivo(env));
     // Calendario dell'Avvento: consegna degli auguri segreti (lib/auguriCalendario.ts).

@@ -264,7 +264,7 @@ export async function elencoNotifiche(db: D1Database, userId: number): Promise<N
          JOIN post_feed p ON p.id = co.post_id
          JOIN users u ON u.id = co.user_id
          LEFT JOIN athlete_profile a ON a.user_id = u.id
-         WHERE p.user_id = ? AND co.user_id <> ? AND co.data >= ?`
+         WHERE p.user_id = ? AND p.nascosto = 0 AND co.user_id <> ? AND co.data >= ?`
       )
       .bind(userId, userId, da)
       .all<RigaPersona & { id: number; postId: number; testo: string; data: string; postTipo: string }>(),
@@ -275,7 +275,7 @@ export async function elencoNotifiche(db: D1Database, userId: number): Promise<N
          JOIN post_feed p ON p.id = r.post_id
          JOIN users u ON u.id = r.user_id
          LEFT JOIN athlete_profile a ON a.user_id = u.id
-         WHERE p.user_id = ? AND r.user_id <> ? AND r.data >= ?
+         WHERE p.user_id = ? AND p.nascosto = 0 AND r.user_id <> ? AND r.data >= ?
          ORDER BY r.data DESC`
       )
       .bind(userId, userId, da)

@@ -7,6 +7,8 @@ export type Env = {
   EMAIL_FROM?: string;
   VAPID_PUBLIC_KEY: string;
   VAPID_PRIVATE_KEY: string;
+  // Invio dei push a gruppi (classe InvioPush in index.ts).
+  INVIO_PUSH?: Service<import("./index").InvioPush>;
 };
 
 export type Role = "atleta" | "coach";

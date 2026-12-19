@@ -27,7 +27,8 @@ feed.get("/", requireAuth, async (c) => {
   // Sul profilo di un atleta (?userId) invece ci sono tutti i suoi post, foto dell'Avvento
   // comprese: la griglia "tipo Instagram" mostra tutte le foto pubblicate. Francesca, dic 2026.
   const perProfilo = !!userIdFiltro && /^\d+$/.test(userIdFiltro);
-  const condizioni: string[] = [];
+  // Foto del calendario cancellata da chi l'ha caricata: il post resta nascosto finché non la ripristina.
+  const condizioni: string[] = ["p.nascosto = 0"];
   if (sezioneAvvento) condizioni.push("json_extract(p.calendario, '$.tipo') = 'foto'");
   else if (!perProfilo) condizioni.push("(p.calendario IS NULL OR json_extract(p.calendario, '$.tipo') != 'foto')");
   const parametri: unknown[] = [];
@@ -44,7 +45,7 @@ feed.get("/", requireAuth, async (c) => {
     parametri.push(like, like, like, q.toLowerCase());
   }
 
-  const whereSql = condizioni.length ? `WHERE ${condizioni.join(" AND ")}` : "";
+  const whereSql = `WHERE ${condizioni.join(" AND ")}`;
 
   // Il profilo carica tutto lo storico dell'atleta, così la griglia delle foto è completa.
   let limite = perProfilo ? 400 : 50;
@@ -332,7 +333,7 @@ feed.post("/:id/commenti", requireAuth, async (c) => {
   const postId = Number(c.req.param("id"));
   if (!Number.isInteger(postId)) return c.json({ error: "Post non valido" }, 400);
 
-  const post = await c.env.DB.prepare(`SELECT id FROM post_feed WHERE id = ?`).bind(postId).first();
+  const post = await c.env.DB.prepare(`SELECT id FROM post_feed WHERE id = ? AND nascosto = 0`).bind(postId).first();
   if (!post) return c.json({ error: "Post non trovato" }, 404);
 
   const { testo } = await c.req.json<{ testo?: string }>();

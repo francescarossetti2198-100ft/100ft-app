@@ -760,7 +760,10 @@ async function apriCasella(sfidaId, n, { caricabile, onDone, onCompletata }) {
         style="width:100%; margin-top:14px; padding:10px 12px; border-radius:12px; border:1px solid var(--border);
                background:var(--surface-2); color:var(--text); font:inherit; font-size:14px; resize:vertical; box-sizing:border-box"></textarea>`;
     const mioBlocco = mia
-      ? `<p class="mono" style="color:var(--livello-1); font-size:13px; margin-top:12px">✓ La tua foto è nel calendario</p>`
+      ? `<p class="mono" style="color:var(--livello-1); font-size:13px; margin-top:12px">✓ La tua foto è nel calendario</p>
+         ${caricabile ? `<button type="button" class="cal-cancella-foto mono" style="margin-top:6px; padding:0; border:none; background:none;
+             color:var(--mute); font-size:12px; cursor:pointer">🗑️ Cancella la tua foto</button>
+           <p class="error-text cal-errore" hidden style="margin-top:6px"></p>` : ""}`
       : caricabile && doppia
         ? `<div style="display:flex; gap:8px; margin-top:14px">${slot(0, "Prima")}${slot(1, "Dopo")}</div>
            ${campoDidascalia}
@@ -775,6 +778,18 @@ async function apriCasella(sfidaId, n, { caricabile, onDone, onCompletata }) {
            </label>
            <p class="error-text cal-errore" hidden style="margin-top:6px"></p>`
         : "";
+    // Foto cancellata da questa casella: si può rimettere finché non se ne carica un'altra.
+    const ripristino = !mia && d.cestinata
+      ? `<div style="display:flex; align-items:center; gap:12px; margin-top:14px; padding:10px 12px; border-radius:12px; background:var(--surface-2)">
+           <img src="${mediaUrl(d.cestinata.foto)}" alt="" style="width:48px; height:48px; object-fit:cover; border-radius:8px; flex:0 0 auto; opacity:.6" />
+           <div style="min-width:0">
+             <p style="font-size:14px">Hai cancellato la tua foto.</p>
+             <button type="button" class="cal-ripristina-foto mono" style="margin-top:4px; padding:0; border:none; background:none;
+               color:var(--accent); font-size:13px; font-weight:700; cursor:pointer">↩️ Ripristina la foto</button>
+           </div>
+         </div>
+         <p class="error-text cal-errore-ripristino" hidden style="margin-top:6px"></p>`
+      : "";
     // Ogni foto come un post: in alto chi l'ha messa (foto profilo + nome), poi la foto e
     // sotto la didascalia. Sulla propria si può aggiungere o cambiare la didascalia.
     const slide = (f) => {
@@ -818,6 +833,7 @@ async function apriCasella(sfidaId, n, { caricabile, onDone, onCompletata }) {
       <p class="kicker" style="text-transform:uppercase">${escHtml(giorno)}</p>
       <p style="font-family:var(--font-ui); font-weight:800; font-size:22px; margin-top:4px; padding-right:24px">${escHtml(nome)}</p>
       ${spiegazione ? `<p class="mono" style="color:var(--mute); font-size:13px; margin-top:4px">${escHtml(spiegazione)}</p>` : ""}
+      ${ripristino}
       ${mioBlocco}
       <p class="mono" style="font-size:12px; margin-top:18px; text-transform:uppercase; letter-spacing:.5px">Le foto di tutti · ${tot}</p>
       ${carosello}`;
@@ -864,6 +880,27 @@ async function apriCasella(sfidaId, n, { caricabile, onDone, onCompletata }) {
         return false;
       }
     };
+
+    // Cancella / ripristina la propria foto: nessuna conferma, perché si torna indietro con un tocco.
+    const azioneFoto = (btn, erroreEl, chiama) =>
+      btn?.addEventListener("click", async () => {
+        btn.disabled = true;
+        erroreEl.hidden = true;
+        try {
+          const r = await chiama();
+          if (r?.completata) onCompletata?.();
+          onDone?.();
+          await disegna(true);
+        } catch (err) {
+          erroreEl.textContent = err instanceof ApiError ? err.message : "Errore imprevisto";
+          erroreEl.hidden = false;
+          btn.disabled = false;
+        }
+      });
+    azioneFoto(box.querySelector(".cal-cancella-foto"), errEl, () => api.del(`/sfide/${sfidaId}/caselle/${n}/foto`));
+    azioneFoto(box.querySelector(".cal-ripristina-foto"), box.querySelector(".cal-errore-ripristino"), () =>
+      api.post(`/sfide/${sfidaId}/caselle/${n}/foto/ripristina`)
+    );
 
     // Didascalia della propria foto: il bottone ✏️ apre un campo con Salva / Annulla.
     box.querySelector(".cal-modifica-didascalia")?.addEventListener("click", (e) => {
@@ -1043,7 +1080,7 @@ function sfidaItemHtml(s, oggi) {
     ? `<ul class="mono" style="font-size:13px; margin:8px 0 0; padding-left:18px">${s.missioni.map((m, i) => `<li style="margin-top:4px">${missioneTestoHtml(m, s.missioniDal?.[i])}</li>`).join("")}</ul>`
     : "";
   const azione = calendario
-    ? calendarioHtml(s, oggi, { caricabile: !done && !scaduta && !nonIniziata })
+    ? calendarioHtml(s, oggi, { caricabile: !scaduta && !nonIniziata })
     : conRighe
     ? `${missioniHtml(s)}${
         done ? `<p class="mono" style="color:var(--livello-1); font-size:13px; margin-top:10px">✓ Completata</p>` : ""

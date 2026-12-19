@@ -32,6 +32,13 @@ binding = "FOTO_SFIDE"
 bucket_name = "100ft-foto"
 
 
+# Il worker chiama se stesso per inviare i push a piccoli gruppi, ognuno in un'esecuzione
+# separata (vedi lib/dailyDropPush.ts).
+[[services]]
+binding = "INVIO_PUSH"
+service = "100ft-api"
+entrypoint = "InvioPush"
+
 # Cron Trigger: controlla ogni minuto se è scattato il Daily Drop e manda il push a chi è
 # iscritto — stesso orario "a sorpresa" già calcolato in lib/dailyDropOrario.ts.
 [triggers]

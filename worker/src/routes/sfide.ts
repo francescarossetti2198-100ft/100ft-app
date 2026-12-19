@@ -374,9 +374,14 @@ sfide.get("/:id/caselle/:n", requireAuth, async (c) => {
       nome: string | null; nickname: string | null; fotoUrl: string | null;
     }>();
 
+  // Casella senza la propria foto: se ne aveva cancellata una, può ripristinarla.
+  const io = c.var.user.userId;
+  const cestinata = results.some((r) => r.userId === io) ? null : await ultimaCestinata(c.env.DB, sfidaId, n, io);
+
   return c.json({
     missione: missioni[n],
     dal: dal[n] ?? null,
+    cestinata: cestinata ? { foto: cestinata.foto } : null,
     // 2 = "prima e dopo": l'app unisce due foto affiancate (collage verticale).
     fotoPerCasella: sfida.missioni_foto ? ((JSON.parse(sfida.missioni_foto) as number[])[n] ?? 1) : 1,
     foto: results.map(({ userId, ...r }) => ({ ...r, mia: userId === c.var.user.userId })),
@@ -410,6 +415,104 @@ sfide.post("/:id/caselle/:n/didascalia", requireAuth, async (c) => {
     .run();
   if ((r.meta.changes ?? 0) === 0) return c.json({ error: "Non hai ancora una foto in questa casella" }, 404);
   return c.json({ ok: true, didascalia });
+});
+
+// Ultima foto che l'utente ha cancellato da una casella del calendario.
+function ultimaCestinata(db: D1Database, sfidaId: number, missione: number, userId: number) {
+  return db.prepare(
+    `SELECT id, foto_url AS foto FROM sfide_foto_cestino WHERE sfida_id = ? AND missione = ? AND user_id = ?
+     ORDER BY cancellata_il DESC, id DESC LIMIT 1`
+  )
+    .bind(sfidaId, missione, userId)
+    .first<{ id: number; foto: string }>();
+}
+
+// Il post "sfida completata" (da cui nasce il collage personale) porta una foto dell'atleta:
+// quando le sue foto cambiano dopo il completamento lo si punta a una che c'è ancora.
+async function riallineaCompletamento(db: D1Database, sfida: SfidaRiga, userId: number): Promise<void> {
+  const ultima = `(SELECT f.foto_url FROM sfide_foto f WHERE f.sfida_id = ?1 AND f.user_id = ?2 ORDER BY f.id DESC LIMIT 1)`;
+  await db.batch([
+    db.prepare(`UPDATE partecipazioni_sfide SET foto_url = ${ultima} WHERE sfida_id = ?1 AND user_id = ?2`).bind(sfida.id, userId),
+    db.prepare(
+      `UPDATE post_feed SET contenuto_url = ${ultima}
+       WHERE user_id = ?2 AND tipo = 'sfida' AND calendario IS NULL AND testo IN (?3, ?4) AND date(data) >= ?5`
+    ).bind(sfida.id, userId, sfida.titolo, `⚡ ${sfida.titolo}`, sfida.data_inizio),
+  ]);
+}
+
+// Sfida a calendario + se l'utente l'ha già completata.
+function sfidaCalendario(db: D1Database, sfidaId: number, userId: number) {
+  return db.prepare(
+    `SELECT s.*, EXISTS(SELECT 1 FROM partecipazioni_sfide p WHERE p.sfida_id = s.id AND p.user_id = ?) AS partecipato
+     FROM sfide s WHERE s.id = ? AND s.missioni_dal IS NOT NULL`
+  )
+    .bind(userId, sfidaId)
+    .first<SfidaRiga>();
+}
+
+// Chi ha caricato la foto di una casella la cancella (Francesca, 2/12/2026): va nel cestino, il
+// suo post sparisce dal Feed e la casella torna libera. Reversibile (rotta qui sotto). Chi aveva
+// già completato la sfida tiene punti e completamento.
+sfide.delete("/:id/caselle/:n/foto", requireAuth, async (c) => {
+  const sfidaId = Number(c.req.param("id"));
+  const n = Number(c.req.param("n"));
+  const io = c.var.user.userId;
+  const sfida = await sfidaCalendario(c.env.DB, sfidaId, io);
+  if (!sfida) return c.json({ error: "Sfida non trovata" }, 404);
+  // A calendario finito la casella non si potrebbe più rifare (e il 30/12 escono i collage).
+  if (sfida.data_fine < adessoRoma().toISOString().slice(0, 10)) return c.json({ error: "Sfida terminata" }, 400);
+
+  const foto = await c.env.DB.prepare(`SELECT id, foto_url AS url FROM sfide_foto WHERE sfida_id = ? AND missione = ? AND user_id = ?`)
+    .bind(sfidaId, n, io)
+    .first<{ id: number; url: string }>();
+  if (!foto) return c.json({ error: "Non hai una foto in questa casella" }, 404);
+
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `INSERT INTO sfide_foto_cestino (id, sfida_id, user_id, foto_url, data, missione, giorno, didascalia)
+       SELECT id, sfida_id, user_id, foto_url, data, missione, giorno, didascalia FROM sfide_foto WHERE id = ?`
+    ).bind(foto.id),
+    c.env.DB.prepare(`DELETE FROM sfide_foto WHERE id = ?`).bind(foto.id),
+    c.env.DB.prepare(`UPDATE post_feed SET nascosto = 1 WHERE user_id = ? AND contenuto_url = ? AND calendario IS NOT NULL`).bind(io, foto.url),
+  ]);
+  if (sfida.partecipato) await riallineaCompletamento(c.env.DB, sfida, io);
+  return c.json({ ok: true });
+});
+
+// Rimette nella casella l'ultima foto cancellata, con didascalia, post, reazioni e commenti.
+sfide.post("/:id/caselle/:n/foto/ripristina", requireAuth, async (c) => {
+  const sfidaId = Number(c.req.param("id"));
+  const n = Number(c.req.param("n"));
+  const io = c.var.user.userId;
+  const sfida = await sfidaCalendario(c.env.DB, sfidaId, io);
+  if (!sfida) return c.json({ error: "Sfida non trovata" }, 404);
+  const foto = await ultimaCestinata(c.env.DB, sfidaId, n, io);
+  if (!foto) return c.json({ error: "Non c'è nessuna foto da ripristinare" }, 404);
+  const occupata = await c.env.DB.prepare(`SELECT 1 FROM sfide_foto WHERE sfida_id = ? AND missione = ? AND user_id = ?`)
+    .bind(sfidaId, n, io)
+    .first();
+  if (occupata) return c.json({ error: "C'è già una tua foto in questa casella: cancellala prima" }, 409);
+
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `INSERT INTO sfide_foto (id, sfida_id, user_id, foto_url, data, missione, giorno, didascalia)
+       SELECT id, sfida_id, user_id, foto_url, data, missione, giorno, didascalia FROM sfide_foto_cestino WHERE id = ?`
+    ).bind(foto.id),
+    c.env.DB.prepare(`DELETE FROM sfide_foto_cestino WHERE id = ?`).bind(foto.id),
+    c.env.DB.prepare(`UPDATE post_feed SET nascosto = 0 WHERE user_id = ? AND contenuto_url = ? AND calendario IS NOT NULL`).bind(io, foto.foto),
+  ]);
+  if (sfida.partecipato) {
+    await riallineaCompletamento(c.env.DB, sfida, io);
+    return c.json({ ok: true, completata: false });
+  }
+
+  // Nel frattempo può aver fatto tutte le altre: con questa la sfida è completata.
+  const oggi = adessoRoma().toISOString().slice(0, 10);
+  const fatte = await caselleFatte(c.env.DB, sfidaId, io);
+  if (c.var.user.role === "coach" || fatte < sfida.foto_richieste || sfida.data_fine < oggi) {
+    return c.json({ ok: true, completata: false });
+  }
+  return completaSfida(c, sfida, foto.foto, null, null, oggi);
 });
 
 // Casella "augurio segreto" del calendario: l'atleta scrive (o cambia, finché non sono stati
@@ -535,7 +638,8 @@ sfide.post("/:id/partecipa", requireAuth, async (c) => {
   const esistente = await c.env.DB.prepare(`SELECT id FROM partecipazioni_sfide WHERE sfida_id = ? AND user_id = ?`)
     .bind(sfidaId, c.var.user.userId)
     .first();
-  if (esistente) return c.json({ error: "Hai già partecipato a questa sfida" }, 409);
+  // Calendario già completato: può solo rifare una casella di cui ha cancellato la foto.
+  if (esistente && !sfida.missioni_dal) return c.json({ error: "Hai già partecipato a questa sfida" }, 409);
 
   // Le sfide foto vanno convalidate con una foto — niente autocertificazione.
   const body = await c.req.parseBody();
@@ -597,6 +701,10 @@ sfide.post("/:id/partecipa", requireAuth, async (c) => {
           JSON.stringify({ tipo: "foto", sfida: sfidaId, missione })
         )
         .run();
+    }
+    if (esistente) {
+      await riallineaCompletamento(c.env.DB, sfida, c.var.user.userId);
+      return c.json({ ok: true, completata: false });
     }
     // Caselle fatte: le foto + gli auguri segreti già scritti.
     const caricate = await caselleFatte(c.env.DB, sfidaId, c.var.user.userId);

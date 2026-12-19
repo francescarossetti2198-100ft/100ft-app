@@ -37,10 +37,10 @@ export const DAILY_DROP_SPECIALI: Record<
   "2026-12-25": {
     da: 14 * 60,
     a: 15 * 60 + 40,
-    finestra: 10,
+    finestra: 15,
     titolo: "🎄 DAILY DROP DI NATALE",
     invito: "Una foto con i tuoi parenti, adesso! Brindisi, tombola o dolci: fai vedere il tuo Natale.",
-    notifica: "🎄 Daily Drop di Natale! Una foto con i tuoi parenti, adesso. Hai 10 minuti ⏱️",
+    notifica: "🎄 Daily Drop di Natale! Una foto con i tuoi parenti, adesso. Hai 15 minuti ⏱️",
   },
   "2027-01-01": {
     da: 5,
@@ -59,6 +59,10 @@ export const DAILY_DROP_SPECIALI: Record<
 const DAILY_DROP_FORZATI: Record<string, number> = {
   "2026-11-30": 13 * 60 + 30,
 };
+
+// Daily Drop normali sospesi da questa data (Francesca, 2/12/2026: le notifiche non arrivavano
+// a tutti insieme). Restano solo quelli speciali. Per riattivarli: mettere null.
+const NORMALI_SOSPESI_DAL: string | null = "2026-12-02";
 
 // Minuti per rispondere al Daily Drop di quella data (più lunghi per quelli speciali).
 export function finestraDailyDrop(data: string): number {
@@ -159,6 +163,7 @@ export function orarioDailyDrop(data: string, giornoSettimana: number): number |
     const r = creaGeneratore(seedDaData(`speciale-${data}`));
     return speciale.da + Math.floor(r() * (speciale.a - speciale.da));
   }
+  if (NORMALI_SOSPESI_DAL && data >= NORMALI_SOSPESI_DAL) return null;
   const fascia = fasciaAllenamento(giornoSettimana);
   if (!fascia) return null;
 
